@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Contact Admin — Chest X-ray Analysis &amp; Classification{% endblock %}
+
+{% block content %}
+  <div class="auth-card verify-card card">
+    <div class="section-header">
+      <div>
+        <h2>Contact Admin</h2>
+        <p class="card-note">Submit a support query directly to the administrator. Your reply will appear in My Support Requests and be emailed to you.</p>
+      </div>
+      <a class="btn-secondary" href="{{ url_for('patient_support_requests') }}">My Support Requests</a>
+    </div>
+
+    <dl class="support-autofill-bar">
+      <div><dt>Patient Name</dt><dd>{{ current_user.full_name }}</dd></div>
+      <div><dt>Patient Email</dt><dd>{{ current_user.email }}</dd></div>
+      <div><dt>Patient ID</dt><dd>{{ current_user.patient_code }}</dd></div>
+    </dl>
+
+    {% if submitted_qid %}
+      {% if email_status == 'SENT' %}
+      <div class="alert alert-success" role="status">
+        <strong class="alert-prefix">Submitted:</strong>
+        Your support query (<strong>{{ submitted_qid }}</strong>) has been saved and emailed to the administrator.
+      </div>
+      {% elif email_status == 'UNCONFIGURED' %}
+      <div class="alert alert-info" role="status">
+        <strong class="alert-prefix">Saved:</strong>
+        Your support query (<strong>{{ submitted_qid }}</strong>) has been saved, but administrator email notification is not configured on the server.
+      </div>
+      {% else %}
+      <div class="alert alert-error" role="alert">
+        <strong class="alert-prefix">Saved (Email Not Sent):</strong>
+        Your support query (<strong>{{ submitted_qid }}</strong>) was saved, but the email notification could not be sent right now.
+      </div>
+      {% endif %}
+    {% endif %}
+
+    {% if error %}
+    <div class="alert alert-error" role="alert">
+      <strong class="alert-prefix">Error:</strong> {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('patient_support') }}" id="patient-support-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="subject">Subject</label>
+        <input type="text" id="subject" name="subject" class="form-control" value="{{ form_data.subject }}" maxlength="150" required placeholder="e.g. Question about my saved report">
+      </div>
+
+      <div class="form-group">
+        <label for="message">Message <span class="label-hint">(10–3000 characters)</span></label>
+        <textarea id="message" name="message" rows="5" class="form-control" maxlength="3000" required placeholder="Describe how the administrator can help you...">{{ form_data.message }}</textarea>
+      </div>
+
+      <button type="submit" class="btn-primary" id="patient-support-btn">Submit Query</button>
+    </form>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const form = document.getElementById("patient-support-form");
+    const btn = document.getElementById("patient-support-btn");
+    if (!form || !btn) return;
+    form.addEventListener("submit", function () {
+      btn.disabled = true;
+      btn.textContent = "Submitting Query...";
+    });
+  })();
+</script>
+{% endblock %}

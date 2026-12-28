@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Patient Queries — Admin Support Inbox{% endblock %}
+
+{% block content %}
+  <!-- Support Inbox KPIs -->
+  <div class="stats-grid stats-grid-6">
+    <a href="{{ url_for('admin_queries') }}" class="stat-card stat-accent-navy card stat-card-link">
+      <span class="stat-label">Total Queries</span>
+      <div class="stat-value">{{ q_counts.total }}</div>
+    </a>
+    <a href="{{ url_for('admin_queries', status='NEW') }}" class="stat-card stat-accent-blue card stat-card-link">
+      <span class="stat-label">New / Unread</span>
+      <div class="stat-value">{{ q_counts.new }}</div>
+    </a>
+    <a href="{{ url_for('admin_queries', status='IN_PROGRESS') }}" class="stat-card stat-accent-amber card stat-card-link">
+      <span class="stat-label">In Progress</span>
+      <div class="stat-value stat-pending">{{ q_counts.in_progress }}</div>
+    </a>
+    <a href="{{ url_for('admin_queries', status='RESOLVED') }}" class="stat-card stat-accent-green card stat-card-link">
+      <span class="stat-label">Resolved</span>
+      <div class="stat-value stat-approved">{{ q_counts.resolved }}</div>
+    </a>
+    <a href="{{ url_for('admin_queries', source='patient') }}" class="stat-card stat-accent-green card stat-card-link">
+      <span class="stat-label">Patient Queries</span>
+      <div class="stat-value">{{ q_counts.patient }}</div>
+    </a>
+    <a href="{{ url_for('admin_queries', source='public') }}" class="stat-card stat-accent-navy card stat-card-link">
+      <span class="stat-label">Public Enquiries</span>
+      <div class="stat-value">{{ q_counts.public }}</div>
+    </a>
+  </div>
+
+  <!-- Search & Filters -->
+  <section class="card section-gap" aria-labelledby="queries-filter-heading">
+    <div class="section-header">
+      <div>
+        <h2 id="queries-filter-heading">Support Inbox</h2>
+        <p class="card-note">Review public Contact Us enquiries and logged-in patient support queries.</p>
+      </div>
+      <a class="btn-secondary" href="{{ url_for('admin_dashboard') }}">Back to Admin Dashboard</a>
+    </div>
+
+    <form method="GET" action="{{ url_for('admin_queries') }}" class="search-form">
+      <input
+        type="text"
+        name="q"
+        value="{{ search_q }}"
+        placeholder="Search Query ID, sender name, email, Patient ID, or subject..."
+        class="form-control"
+      >
+      <select name="source" class="form-control select-compact" aria-label="Filter by source">
+        <option value="" {% if not source_filter %}selected{% endif %}>All Sources</option>
+        <option value="patient" {% if source_filter == 'patient' %}selected{% endif %}>Patients Only</option>
+        <option value="public" {% if source_filter == 'public' %}selected{% endif %}>Public Visitors</option>
+      </select>
+      <select name="status" class="form-control select-compact" aria-label="Filter by status">
+        <option value="" {% if not status_filter %}selected{% endif %}>All Statuses</option>
+        <option value="NEW" {% if status_filter == 'NEW' %}selected{% endif %}>New</option>
+        <option value="IN_PROGRESS" {% if status_filter == 'IN_PROGRESS' %}selected{% endif %}>In Progress</option>
+        <option value="RESOLVED" {% if status_filter == 'RESOLVED' %}selected{% endif %}>Resolved</option>
+      </select>
+      <button type="submit" class="btn-primary btn-inline">Filter</button>
+      {% if search_q or status_filter or source_filter %}
+      <a class="btn-secondary" href="{{ url_for('admin_queries') }}">Clear</a>
+      {% endif %}
+    </form>
+
+    {% if queries %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Query ID</th>
+              <th>Source</th>
+              <th>Sender</th>
+              <th>Subject</th>
+              <th>Submitted (UTC)</th>
+              <th>Status</th>
+              <th>Email Alert</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for q in queries %}
+            <tr>
+              <td><strong>{{ q.query_id }}</strong></td>
+              <td>
+                <span class="status-badge badge-source-{{ q.sender_type }}">
+                  {{ 'PATIENT' if q.sender_type == 'patient' else 'PUBLIC' }}
+                </span>
+              </td>
+              <td>
+                <strong>{{ q.sender_name }}</strong><br>
+                <span class="label-hint">{{ q.sender_email }}{% if q.sender_type == 'patient' and q.patient_code %} &middot; {{ q.patient_code }}{% endif %}</span>
+              </td>
+              <td>{{ q.subject }}</td>
+              <td>{{ q.created_at }}</td>
+              <td><span class="status-badge badge-{{ q.status | lower }}">{{ q.status.replace('_', ' ') }}</span></td>
+              <td>
+                <span class="status-badge {{ 'badge-approved' if q.email_notification_status == 'SENT' else ('badge-rejected' if q.email_notification_status == 'FAILED' else 'badge-deactivated') }}">
+                  {{ q.email_notification_status }}
+                </span>
+              </td>
+              <td>
+                <a class="btn-small btn-view" href="{{ url_for('admin_query_detail', qid=q.id) }}">Open</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>No support queries match the current filter.</p>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

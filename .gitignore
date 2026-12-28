@@ -1,0 +1,50 @@
+# Credentials and environment variables
+.env
+.env.*
+!.env.example
+*.secret
+*.key
+*.pem
+secrets.json
+credentials.json
+config.ini
+
+# Python environment and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Database, backups, and private application data
+instance/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+
+# Medical datasets - do not upload
+dataset/
+cleaned_dataset/
+
+# Generated results, patient reports, and private dataset analysis
+results/
+
+# Temporary files and uploads
+temp/
+tmp/
+temp_uploads/
+uploads/
+static/uploads/
+reports_storage/
+*.log
+
+# System files
+.DS_Store
+Thumbs.db

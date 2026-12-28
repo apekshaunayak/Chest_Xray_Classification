@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+{% block title %}Doctor Registration — Chest X-ray Analysis &amp; Classification{% endblock %}
+
+{% block content %}
+  <div class="auth-card card verify-card">
+    <h2>Doctor Registration</h2>
+    <p class="card-note">
+      All new doctor accounts start in <strong>PENDING</strong> status and require administrator
+      approval before accessing patient records or prediction features. Email ownership must be
+      verified via OTP; mobile number format is validated locally.
+    </p>
+
+    {% if error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <form id="doctor-reg-form" method="POST" action="{{ url_for('register_doctor') }}" novalidate>
+      <input type="hidden" name="csrf_token" id="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="full_name">Full Name</label>
+        <input type="text" id="full_name" name="full_name" class="form-control" value="{{ form_data.full_name }}" required autocomplete="name">
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="qualification">Medical Qualification</label>
+          <input type="text" id="qualification" name="qualification" class="form-control" value="{{ form_data.qualification }}" placeholder="e.g. MBBS, MD" required>
+        </div>
+        <div class="form-group">
+          <label for="registration_number">Registration Number</label>
+          <input type="text" id="registration_number" name="registration_number" class="form-control" value="{{ form_data.registration_number }}" placeholder="e.g. MCI-12345" required>
+        </div>
+      </div>
+
+      <!-- Email OTP Verification Block -->
+      <div class="verify-block" id="email-verify-block">
+        <div class="verify-header">
+          <label for="email">Email Address</label>
+          <span
+            class="verify-status {{ 'is-verified' if email_ok else ('is-unavailable' if not provider_status.email_configured else 'is-pending') }}"
+            id="email-status"
+          >
+            {{ 'Email Verified' if email_ok else ('Service Unavailable' if not provider_status.email_configured else 'Not Verified') }}
+          </span>
+        </div>
+
+        <div class="verify-input-row">
+          <input
+            type="email"
+            id="email"
+            name="email"
+            class="form-control"
+            value="{{ form_data.email }}"
+            placeholder="doctor@example.com"
+            required
+            autocomplete="email"
+          >
+          <button
+            type="button"
+            class="btn-secondary btn-verify-action"
+            id="send-email-otp-btn"
+            {% if not provider_status.email_configured or email_ok %}disabled{% endif %}
+          >
+            {{ 'Verified' if email_ok else 'Send OTP' }}
+          </button>
+        </div>
+
+        {% if not provider_status.email_configured %}
+        <p class="verify-feedback is-error">Email verification service is not configured on the server. OTP codes cannot be sent yet.</p>
+        {% endif %}
+
+        <div class="verify-otp-row" id="email-otp-row" hidden>
+          <input
+            type="text"
+            id="email_otp"
+            class="form-control otp-input"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            placeholder="6-digit code"
+            aria-label="Email verification code"
+            autocomplete="one-time-code"
+          >
+          <button type="button" class="btn-primary btn-inline btn-verify-action" id="verify-email-otp-btn">Verify Email</button>
+        </div>
+        <p class="verify-feedback" id="email-feedback" role="status" aria-live="polite"></p>
+      </div>
+
+      <!-- Mobile Number Format Validation Block (Free, no SMS) -->
+      <div class="verify-block" id="phone-format-block">
+        <div class="verify-header">
+          <label for="phone_number">Mobile Number</label>
+          <span class="verify-status is-pending" id="phone-status">Format Not Checked</span>
+        </div>
+
+        <div class="verify-input-row phone-input-row">
+          <select id="phone_region" name="phone_region" class="form-control phone-region-select" aria-label="Country code">
+            {% for code, label in phone_regions %}
+            <option value="{{ code }}" {% if form_data.phone_region == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <input
+            type="tel"
+            id="phone_number"
+            name="phone_number"
+            class="form-control"
+            value="{{ form_data.phone_number }}"
+            placeholder="9876543210 or +country code"
+            required
+            autocomplete="tel"
+          >
+          <button type="button" class="btn-secondary btn-verify-action" id="check-phone-btn">Check Format</button>
+        </div>
+        <p class="verify-feedback" id="phone-feedback" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="password">Password <span class="label-hint">(min 8 chars)</span></label>
+          <input type="password" id="password" name="password" class="form-control" required minlength="8" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label for="confirm_password">Confirm Password</label>
+          <input type="password" id="confirm_password" name="confirm_password" class="form-control" required minlength="8" autocomplete="new-password">
+        </div>
+      </div>
+
+      <p class="submit-hint" id="submit-hint">
+        {% if email_ok %}
+          Email verified. Enter a valid mobile number and submit your registration for admin approval.
+        {% else %}
+          Verify your email address with the OTP code to enable doctor registration submission.
+        {% endif %}
+      </p>
+
+      <button
+        type="submit"
+        class="btn-primary"
+        id="register-submit-btn"
+        {% if not email_ok %}disabled{% endif %}
+      >
+        Submit Doctor Registration
+      </button>
+    </form>
+
+    <div class="auth-links">
+      Already have an account? <a href="{{ url_for('login') }}">Sign In</a>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const csrfToken = document.getElementById("csrf_token").value;
+    const submitBtn = document.getElementById("register-submit-btn");
+    const submitHint = document.getElementById("submit-hint");
+
+    const state = {
+      emailConfigured: {{ 'true' if provider_status.email_configured else 'false' }},
+      emailVerifiedValue: {{ verified_email | tojson }},
+      emailVerified: {{ 'true' if email_ok else 'false' }},
+      cooldownTimer: null,
+    };
+
+    const emailInput = document.getElementById("email");
+    const emailStatus = document.getElementById("email-status");
+    const sendEmailBtn = document.getElementById("send-email-otp-btn");
+    const emailOtpRow = document.getElementById("email-otp-row");
+    const emailOtpInput = document.getElementById("email_otp");
+    const verifyEmailBtn = document.getElementById("verify-email-otp-btn");
+    const emailFeedback = document.getElementById("email-feedback");
+
+    const phoneRegion = document.getElementById("phone_region");
+    const phoneInput = document.getElementById("phone_number");
+    const phoneStatus = document.getElementById("phone-status");
+    const checkPhoneBtn = document.getElementById("check-phone-btn");
+    const phoneFeedback = document.getElementById("phone-feedback");
+
+    function syncSubmitButton() {
+      submitBtn.disabled = !state.emailVerified;
+      submitHint.textContent = state.emailVerified
+        ? "Email verified. Enter a valid mobile number and submit your registration for admin approval."
+        : "Verify your email address with the OTP code to enable doctor registration submission.";
+    }
+
+    function setFeedback(el, message, kind) {
+      el.textContent = message || "";
+      el.className = "verify-feedback" + (kind ? " is-" + kind : "");
+    }
+
+    function setStatus(el, label, cls) {
+      el.textContent = label;
+      el.className = "verify-status " + cls;
+    }
+
+    function startCooldown(seconds) {
+      if (state.cooldownTimer) clearInterval(state.cooldownTimer);
+      let remaining = Math.max(0, Math.floor(seconds || 0));
+      if (remaining <= 0) {
+        sendEmailBtn.disabled = !state.emailConfigured;
+        sendEmailBtn.textContent = "Resend OTP";
+        return;
+      }
+      sendEmailBtn.disabled = true;
+      sendEmailBtn.textContent = "Resend (" + remaining + "s)";
+      state.cooldownTimer = setInterval(function () {
+        remaining -= 1;
+        if (remaining <= 0) {
+          clearInterval(state.cooldownTimer);
+          state.cooldownTimer = null;
+          sendEmailBtn.disabled = !state.emailConfigured;
+          sendEmailBtn.textContent = "Resend OTP";
+        } else {
+          sendEmailBtn.textContent = "Resend (" + remaining + "s)";
+        }
+      }, 1000);
+    }
+
+    async function postForm(url, data) {
+      const body = new FormData();
+      body.append("csrf_token", csrfToken);
+      Object.keys(data).forEach(function (k) {
+        body.append(k, data[k]);
+      });
+      const resp = await fetch(url, {
+        method: "POST",
+        body: body,
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" },
+      });
+      let payload = {};
+      try {
+        payload = await resp.json();
+      } catch (_err) {
+        payload = { ok: false, error: "Unexpected server response. Please try again." };
+      }
+      return { status: resp.status, payload: payload };
+    }
+
+    emailInput.addEventListener("input", function () {
+      const current = emailInput.value.trim().toLowerCase();
+      if (state.emailVerified && current !== (state.emailVerifiedValue || "").toLowerCase()) {
+        state.emailVerified = false;
+        setStatus(
+          emailStatus,
+          state.emailConfigured ? "Not Verified" : "Service Unavailable",
+          state.emailConfigured ? "is-pending" : "is-unavailable"
+        );
+        sendEmailBtn.disabled = !state.emailConfigured;
+        sendEmailBtn.textContent = "Send OTP";
+        setFeedback(emailFeedback, "Email changed. Please verify the new email address.", "");
+        syncSubmitButton();
+      }
+    });
+
+    sendEmailBtn.addEventListener("click", async function () {
+      const email = emailInput.value.trim();
+      if (!email) {
+        setFeedback(emailFeedback, "Please enter your email address first.", "error");
+        return;
+      }
+      sendEmailBtn.disabled = true;
+      sendEmailBtn.textContent = "Sending...";
+      setFeedback(emailFeedback, "", "");
+
+      try {
+        const { payload } = await postForm("{{ url_for('send_doctor_email_otp') }}", { email: email });
+        if (payload.ok) {
+          state.emailVerified = false;
+          state.emailVerifiedValue = "";
+          setStatus(emailStatus, "Code Sent", "is-sent");
+          emailOtpRow.hidden = false;
+          emailOtpInput.value = "";
+          emailOtpInput.focus();
+          setFeedback(emailFeedback, payload.message || "Verification code sent.", "success");
+          startCooldown(payload.cooldown || 60);
+          syncSubmitButton();
+        } else {
+          if (payload.configured === false) {
+            setStatus(emailStatus, "Service Unavailable", "is-unavailable");
+          }
+          setFeedback(emailFeedback, payload.error || "Could not send verification code.", "error");
+          if (payload.retry_after) {
+            startCooldown(payload.retry_after);
+          } else {
+            sendEmailBtn.disabled = !state.emailConfigured;
+            sendEmailBtn.textContent = "Send OTP";
+          }
+        }
+      } catch (_err) {
+        setFeedback(emailFeedback, "Network error while sending code. Please try again.", "error");
+        sendEmailBtn.disabled = !state.emailConfigured;
+        sendEmailBtn.textContent = "Send OTP";
+      }
+    });
+
+    verifyEmailBtn.addEventListener("click", async function () {
+      const email = emailInput.value.trim();
+      const code = emailOtpInput.value.trim();
+      if (!/^\d{6}$/.test(code)) {
+        setFeedback(emailFeedback, "Please enter the 6-digit verification code.", "error");
+        return;
+      }
+      verifyEmailBtn.disabled = true;
+      verifyEmailBtn.textContent = "Verifying...";
+
+      try {
+        const { payload } = await postForm("{{ url_for('verify_doctor_email_otp') }}", {
+          email: email,
+          otp: code,
+        });
+        if (payload.ok) {
+          state.emailVerified = true;
+          state.emailVerifiedValue = email.toLowerCase();
+          setStatus(emailStatus, "Email Verified", "is-verified");
+          emailOtpRow.hidden = true;
+          emailOtpInput.value = "";
+          setFeedback(emailFeedback, payload.message || "Email address verified successfully.", "success");
+          if (state.cooldownTimer) {
+            clearInterval(state.cooldownTimer);
+            state.cooldownTimer = null;
+          }
+          sendEmailBtn.disabled = true;
+          sendEmailBtn.textContent = "Verified";
+          syncSubmitButton();
+        } else {
+          setFeedback(emailFeedback, payload.error || "Verification failed.", "error");
+        }
+      } catch (_err) {
+        setFeedback(emailFeedback, "Network error while verifying code. Please try again.", "error");
+      } finally {
+        verifyEmailBtn.disabled = false;
+        verifyEmailBtn.textContent = "Verify Email";
+      }
+    });
+
+    function resetPhoneStatus() {
+      setStatus(phoneStatus, "Format Not Checked", "is-pending");
+      setFeedback(phoneFeedback, "", "");
+    }
+
+    phoneInput.addEventListener("input", resetPhoneStatus);
+    phoneRegion.addEventListener("change", resetPhoneStatus);
+
+    checkPhoneBtn.addEventListener("click", async function () {
+      const raw = phoneInput.value.trim();
+      if (!raw) {
+        setStatus(phoneStatus, "Invalid Format", "is-unavailable");
+        setFeedback(phoneFeedback, "Please enter your mobile number.", "error");
+        return;
+      }
+      checkPhoneBtn.disabled = true;
+      checkPhoneBtn.textContent = "Checking...";
+      setFeedback(phoneFeedback, "", "");
+
+      try {
+        const { payload } = await postForm("{{ url_for('check_doctor_phone') }}", {
+          phone_number: raw,
+          phone_region: phoneRegion.value,
+        });
+        if (payload.ok) {
+          if (payload.normalized_phone) {
+            phoneInput.value = payload.normalized_phone;
+          }
+          setStatus(phoneStatus, "Format Valid (Not SMS-Verified)", "is-format-ok");
+          setFeedback(phoneFeedback, "", "");
+        } else if (payload.duplicate) {
+          setStatus(phoneStatus, "Already Registered", "is-unavailable");
+          setFeedback(phoneFeedback, payload.error || "Mobile number is already registered.", "error");
+        } else {
+          setStatus(phoneStatus, "Invalid Format", "is-unavailable");
+          setFeedback(phoneFeedback, payload.error || "Invalid mobile number.", "error");
+        }
+      } catch (_err) {
+        setFeedback(phoneFeedback, "Could not validate number right now. Please try again.", "error");
+      } finally {
+        checkPhoneBtn.disabled = false;
+        checkPhoneBtn.textContent = "Check Format";
+      }
+    });
+
+    syncSubmitButton();
+  })();
+</script>
+{% endblock %}

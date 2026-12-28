@@ -1,0 +1,24 @@
+# Core web framework
+Flask==3.1.3
+Werkzeug==3.1.9
+MarkupSafe==3.0.4
+python-dotenv==1.2.4
+
+# Deep learning & image processing
+tensorflow==2.22.0
+keras==3.16.0
+numpy==2.5.5
+Pillow==13.0.0
+
+# PDF report generation
+reportlab==5.2.0
+
+# AI Report Explainer & Chatbot (Google Gemini SDK)
+google-genai==3.12.0
+
+# Input validation
+phonenumbers==9.0.46
+email-validator==2.4.0
+
+# Dataset deduplication / similarity scripts (src/)
+ImageHash==5.0.3

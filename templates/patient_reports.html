@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}My Reports — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <div class="card">
+    <div class="section-header">
+      <div>
+        <h2>My Analysis Reports</h2>
+        <p class="card-note">
+          Patient: <strong>{{ current_user.full_name }}</strong> &middot;
+          Patient ID: <strong>{{ current_user.patient_code }}</strong> &middot;
+          Showing only records linked to your account.
+        </p>
+      </div>
+      <a class="btn-primary btn-inline" href="{{ url_for('patient_dashboard') }}">Go to Dashboard</a>
+    </div>
+
+    {% if reports %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Report ID</th>
+              <th>Date (UTC)</th>
+              <th>File</th>
+              <th>Predicted Class</th>
+              <th>Confidence</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in reports %}
+            <tr>
+              <td><strong>{{ r.report_code or ('#' ~ r.id) }}</strong></td>
+              <td>{{ r.created_at }}</td>
+              <td>{{ r.filename }}</td>
+              <td><span class="class-badge badge-{{ r.predicted_class | lower }}">{{ r.predicted_class }}</span></td>
+              <td>{{ '%.2f' | format(r.top_confidence * 100) }}%</td>
+              <td>
+                <div class="action-row action-left">
+                  <a class="btn-small btn-view" href="{{ url_for('view_report', report_id=r.id) }}">Open</a>
+                  <a class="btn-small btn-pdf" href="{{ url_for('download_report_pdf', report_id=r.id) }}">PDF</a>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>You have no saved reports yet. Upload and analyze a chest X-ray from your Dashboard to create your first report.</p>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

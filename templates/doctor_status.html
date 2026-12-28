@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Doctor Approval Status — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <div class="auth-card card">
+    <span class="result-label">Doctor Account</span>
+    <h2>Dr. {{ current_user.full_name }}</h2>
+
+    <div class="status-banner banner-{{ current_user.approval_status | lower }}">
+      Approval Status: <strong>{{ current_user.approval_status }}</strong>
+    </div>
+
+    {% if current_user.approval_status == 'PENDING' %}
+      <p>Your doctor account is currently <strong>pending administrator approval</strong>. You cannot access patient records or prediction features until an administrator approves your account.</p>
+    {% else %}
+      <p>Your doctor account request was <strong>rejected</strong> by an administrator. Access to patient records and prediction features is disabled.</p>
+    {% endif %}
+
+    <dl class="meta-grid report-meta">
+      <div><dt>Registration Number</dt><dd>{{ current_user.registration_number }}</dd></div>
+      <div><dt>Qualification</dt><dd>{{ current_user.qualification }}</dd></div>
+      <div><dt>Email</dt><dd>{{ current_user.email }}</dd></div>
+      <div><dt>Contact</dt><dd>{{ current_user.contact_details }}</dd></div>
+      <div><dt>Registered On</dt><dd>{{ current_user.created_at }}</dd></div>
+    </dl>
+  </div>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Contact Us — Chest X-ray Analysis &amp; Classification{% endblock %}
+
+{% block content %}
+  <div class="auth-card verify-card card">
+    <div class="section-head-icon">
+      <span class="icon-badge" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+          <polyline points="22,6 12,13 2,6"/>
+        </svg>
+      </span>
+      <div>
+        <h2>Contact Us</h2>
+        <p class="card-note">Have a question before signing in? Send us a message and the administrator will reply to your email address.</p>
+      </div>
+    </div>
+
+    {% if submitted_qid %}
+      {% if email_status == 'SENT' %}
+      <div class="alert alert-success" role="status">
+        <strong class="alert-prefix">Sent:</strong>
+        Your enquiry (<strong>{{ submitted_qid }}</strong>) has been saved and emailed to the administrator. We will respond to your email address.
+      </div>
+      {% elif email_status == 'UNCONFIGURED' %}
+      <div class="alert alert-info" role="status">
+        <strong class="alert-prefix">Saved:</strong>
+        Your enquiry (<strong>{{ submitted_qid }}</strong>) has been saved in the portal, but administrator email notification is not configured on the server.
+      </div>
+      {% else %}
+      <div class="alert alert-error" role="alert">
+        <strong class="alert-prefix">Saved (Email Not Sent):</strong>
+        Your enquiry (<strong>{{ submitted_qid }}</strong>) was saved in the portal, but the email notification could not be sent right now.
+      </div>
+      {% endif %}
+    {% endif %}
+
+    {% if error %}
+    <div class="alert alert-error" role="alert">
+      <strong class="alert-prefix">Error:</strong> {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('contact_us') }}" id="contact-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <!-- Honeypot spam trap -->
+      <div class="hp-field" aria-hidden="true">
+        <label for="website">Website</label>
+        <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="full_name">Full Name</label>
+          <input type="text" id="full_name" name="full_name" class="form-control" value="{{ form_data.full_name }}" maxlength="120" required autocomplete="name" placeholder="Your full name">
+        </div>
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input type="email" id="email" name="email" class="form-control" value="{{ form_data.email }}" maxlength="254" required autocomplete="email" placeholder="you@example.com">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="subject">Subject</label>
+        <input type="text" id="subject" name="subject" class="form-control" value="{{ form_data.subject }}" maxlength="150" required placeholder="Brief summary of your question">
+      </div>
+
+      <div class="form-group">
+        <label for="message">Message <span class="label-hint">(10–3000 characters)</span></label>
+        <textarea id="message" name="message" rows="5" class="form-control" maxlength="3000" required placeholder="Write your question or enquiry here...">{{ form_data.message }}</textarea>
+      </div>
+
+      <button type="submit" class="btn-primary" id="contact-submit-btn">Send Message</button>
+    </form>
+
+    <div class="auth-links">
+      Already have a patient account? <a href="{{ url_for('login', next=url_for('patient_support')) }}">Sign in to Contact Admin</a>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const form = document.getElementById("contact-form");
+    const btn = document.getElementById("contact-submit-btn");
+    if (!form || !btn) return;
+    form.addEventListener("submit", function () {
+      btn.disabled = true;
+      btn.textContent = "Sending Message...";
+    });
+  })();
+</script>
+{% endblock %}

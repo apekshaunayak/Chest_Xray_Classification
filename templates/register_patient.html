@@ -1,0 +1,596 @@
+{% extends "base.html" %}
+{% block title %}Patient Registration — Chest X-ray Analysis &amp; Classification{% endblock %}
+
+{% block content %}
+  <div class="auth-card card verify-card">
+    <h2>Patient Registration</h2>
+    <p class="card-note">Create a patient account with a unique Patient ID. Email ownership must be verified via OTP; mobile number format is validated locally.</p>
+
+    {% if error %}
+    <div class="alert alert-error" id="server-error-alert" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <form id="patient-reg-form" method="POST" action="{{ url_for('register_patient') }}" novalidate>
+      <input type="hidden" name="csrf_token" id="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="full_name">Full Name</label>
+        <input type="text" id="full_name" name="full_name" class="form-control" value="{{ form_data.full_name }}" required autocomplete="name">
+        <p class="verify-feedback" id="name-feedback" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="form-group">
+        <label for="patient_id">Unique Patient ID <span class="label-hint">(3-32 chars: letters, digits, - or _)</span></label>
+        <input type="text" id="patient_id" name="patient_id" class="form-control" value="{{ form_data.patient_id }}" placeholder="e.g. PAT-1001" required>
+        <p class="verify-feedback" id="patient-id-feedback" role="status" aria-live="polite"></p>
+      </div>
+
+      <!-- Email OTP Verification Block -->
+      <div class="verify-block" id="email-verify-block">
+        <div class="verify-header">
+          <label for="email">Email Address</label>
+          <span
+            class="verify-status {{ 'is-verified' if email_ok else ('is-unavailable' if not provider_status.email_configured else 'is-pending') }}"
+            id="email-status"
+          >
+            {{ 'Email Verified' if email_ok else ('Service Unavailable' if not provider_status.email_configured else 'Not Verified') }}
+          </span>
+        </div>
+
+        <div class="verify-input-row">
+          <input
+            type="email"
+            id="email"
+            name="email"
+            class="form-control"
+            value="{{ form_data.email }}"
+            placeholder="you@example.com"
+            required
+            autocomplete="email"
+          >
+          <button
+            type="button"
+            class="btn-secondary btn-verify-action"
+            id="send-email-otp-btn"
+            {% if not provider_status.email_configured or email_ok %}disabled{% endif %}
+          >
+            {{ 'Verified' if email_ok else 'Send OTP' }}
+          </button>
+        </div>
+
+        {% if not provider_status.email_configured %}
+        <p class="verify-feedback is-error">Email verification service is not configured on the server. OTP codes cannot be sent yet.</p>
+        {% endif %}
+
+        <div class="verify-otp-row" id="email-otp-row" hidden>
+          <input
+            type="text"
+            id="email_otp"
+            class="form-control otp-input"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            placeholder="6-digit code"
+            aria-label="Email verification code"
+            autocomplete="one-time-code"
+          >
+          <button type="button" class="btn-primary btn-inline btn-verify-action" id="verify-email-otp-btn">Verify Email</button>
+        </div>
+        <p class="verify-feedback" id="email-feedback" role="status" aria-live="polite"></p>
+      </div>
+
+      <!-- Mobile Number Format Validation Block (Free, no SMS) -->
+      <div class="verify-block" id="phone-format-block">
+        <div class="verify-header">
+          <label for="phone_number">Mobile Number</label>
+          <span
+            class="verify-status {{ 'is-format-ok' if phone_checked_ok else 'is-pending' }}"
+            id="phone-status"
+          >
+            {{ 'Format Valid' if phone_checked_ok else 'Format Not Checked' }}
+          </span>
+        </div>
+
+        <div class="verify-input-row phone-input-row">
+          <select id="phone_region" name="phone_region" class="form-control phone-region-select" aria-label="Country code">
+            {% for code, label in phone_regions %}
+            <option value="{{ code }}" {% if form_data.phone_region == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <input
+            type="tel"
+            id="phone_number"
+            name="phone_number"
+            class="form-control"
+            value="{{ form_data.phone_number }}"
+            placeholder="9876543210 or +country code"
+            required
+            autocomplete="tel"
+          >
+          <button type="button" class="btn-secondary btn-verify-action" id="check-phone-btn">Check Format</button>
+        </div>
+        <p class="verify-feedback" id="phone-feedback" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="password">Password <span class="label-hint">(min 8 chars)</span></label>
+          <input type="password" id="password" name="password" class="form-control" required minlength="8" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label for="confirm_password">Confirm Password</label>
+          <input type="password" id="confirm_password" name="confirm_password" class="form-control" required minlength="8" autocomplete="new-password">
+        </div>
+      </div>
+      <p class="verify-feedback password-feedback" id="password-feedback" role="status" aria-live="polite"></p>
+
+      <p class="submit-hint" id="submit-hint" aria-live="polite"></p>
+
+      <button type="submit" class="btn-primary" id="register-submit-btn" disabled>
+        Create Patient Account
+      </button>
+    </form>
+
+    <div class="auth-links">
+      Already have an account? <a href="{{ url_for('login') }}">Sign In</a>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const form = document.getElementById("patient-reg-form");
+    const csrfToken = document.getElementById("csrf_token").value;
+    const serverErrorAlert = document.getElementById("server-error-alert");
+    const submitBtn = document.getElementById("register-submit-btn");
+    const submitHint = document.getElementById("submit-hint");
+
+    const nameInput = document.getElementById("full_name");
+    const nameFeedback = document.getElementById("name-feedback");
+
+    const pidInput = document.getElementById("patient_id");
+    const pidFeedback = document.getElementById("patient-id-feedback");
+
+    const emailInput = document.getElementById("email");
+    const emailStatus = document.getElementById("email-status");
+    const sendEmailBtn = document.getElementById("send-email-otp-btn");
+    const emailOtpRow = document.getElementById("email-otp-row");
+    const emailOtpInput = document.getElementById("email_otp");
+    const verifyEmailBtn = document.getElementById("verify-email-otp-btn");
+    const emailFeedback = document.getElementById("email-feedback");
+
+    const phoneRegion = document.getElementById("phone_region");
+    const phoneInput = document.getElementById("phone_number");
+    const phoneStatus = document.getElementById("phone-status");
+    const checkPhoneBtn = document.getElementById("check-phone-btn");
+    const phoneFeedback = document.getElementById("phone-feedback");
+
+    const passwordInput = document.getElementById("password");
+    const confirmInput = document.getElementById("confirm_password");
+    const passwordFeedback = document.getElementById("password-feedback");
+
+    const PATIENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{2,31}$/;
+
+    const state = {
+      emailConfigured: {{ 'true' if provider_status.email_configured else 'false' }},
+      emailVerifiedValue: {{ verified_email | tojson }},
+      emailVerified: {{ 'true' if email_ok else 'false' }},
+      phoneCheckedValue: {{ checked_phone | tojson }},
+      phoneCheckedRegion: {{ (form_data.phone_region if phone_checked_ok else '') | tojson }},
+      phoneValid: {{ 'true' if phone_checked_ok else 'false' }},
+      pidCheckedValue: {{ (form_data.patient_id if pid_initial_ok else '') | tojson }},
+      pidValid: {{ 'true' if pid_initial_ok else 'false' }},
+      pidChecking: false,
+      pidTimer: null,
+      cooldownTimer: null,
+    };
+
+    function setFeedback(el, message, kind) {
+      el.textContent = message || "";
+      const base = el.id === "password-feedback" ? "verify-feedback password-feedback" : "verify-feedback";
+      el.className = base + (kind ? " is-" + kind : "");
+    }
+
+    function setStatus(el, label, cls) {
+      el.textContent = label;
+      el.className = "verify-status " + cls;
+    }
+
+    function clearServerPasswordError() {
+      if (!serverErrorAlert) return;
+      const txt = (serverErrorAlert.textContent || "").toLowerCase();
+      if (txt.includes("password")) {
+        serverErrorAlert.hidden = true;
+      }
+    }
+
+    function clearServerErrorFor(keywords) {
+      if (!serverErrorAlert || serverErrorAlert.hidden) return;
+      const txt = (serverErrorAlert.textContent || "").toLowerCase();
+      if (keywords.some(function (k) { return txt.includes(k); })) {
+        serverErrorAlert.hidden = true;
+      }
+    }
+
+    function validatePasswordFields(showMessages) {
+      const pw = passwordInput.value || "";
+      const cf = confirmInput.value || "";
+
+      if (pw.length === 0 && cf.length === 0) {
+        if (showMessages) setFeedback(passwordFeedback, "", "");
+        return false;
+      }
+      if (pw.length < 8) {
+        if (showMessages) setFeedback(passwordFeedback, "Password must be at least 8 characters long.", "error");
+        return false;
+      }
+      if (cf.length === 0) {
+        if (showMessages) setFeedback(passwordFeedback, "Please confirm your password.", "");
+        return false;
+      }
+      if (pw !== cf) {
+        if (showMessages) setFeedback(passwordFeedback, "Passwords do not match.", "error");
+        return false;
+      }
+      clearServerPasswordError();
+      setFeedback(passwordFeedback, "Passwords match.", "success");
+      return true;
+    }
+
+    function syncSubmitState() {
+      const missing = [];
+      const nameOk = nameInput.value.trim().length >= 2;
+      const pidVal = pidInput.value.trim().toUpperCase();
+      const pidFormatOk = PATIENT_ID_RE.test(pidVal);
+      const pidOk = pidFormatOk && state.pidValid && state.pidCheckedValue === pidVal && !state.pidChecking;
+      const emailVal = emailInput.value.trim().toLowerCase();
+      const emailOk = state.emailVerified && state.emailVerifiedValue && emailVal === state.emailVerifiedValue.toLowerCase();
+      const phoneOk = state.phoneValid && state.phoneCheckedValue && phoneInput.value.trim() === state.phoneCheckedValue && phoneRegion.value === state.phoneCheckedRegion;
+      const pwOk = validatePasswordFields(true);
+
+      if (!nameOk) missing.push("enter your full name");
+      if (!pidVal) missing.push("enter a Patient ID");
+      else if (!pidFormatOk) missing.push("enter a valid Patient ID (3-32 characters)");
+      else if (state.pidChecking) missing.push("wait for Patient ID check");
+      else if (!pidOk) missing.push("enter an available unique Patient ID");
+      if (!emailOk) missing.push("verify your email with OTP");
+      if (!phoneOk) missing.push("click Check Format for your mobile number");
+      if (!pwOk) {
+        if ((passwordInput.value || "").length < 8) missing.push("enter a password of at least 8 characters");
+        else if (passwordInput.value !== confirmInput.value) missing.push("make sure both passwords match");
+      }
+
+      const allReady = missing.length === 0;
+      submitBtn.disabled = !allReady;
+      submitHint.textContent = allReady
+        ? "All requirements complete. You can create your patient account."
+        : "To continue: " + missing.join(", ") + ".";
+    }
+
+    function startCooldown(seconds) {
+      if (state.cooldownTimer) clearInterval(state.cooldownTimer);
+      let remaining = Math.max(0, Math.floor(seconds || 0));
+      if (remaining <= 0) {
+        sendEmailBtn.disabled = !state.emailConfigured;
+        sendEmailBtn.textContent = "Resend OTP";
+        return;
+      }
+      sendEmailBtn.disabled = true;
+      sendEmailBtn.textContent = "Resend (" + remaining + "s)";
+      state.cooldownTimer = setInterval(function () {
+        remaining -= 1;
+        if (remaining <= 0) {
+          clearInterval(state.cooldownTimer);
+          state.cooldownTimer = null;
+          sendEmailBtn.disabled = !state.emailConfigured;
+          sendEmailBtn.textContent = "Resend OTP";
+        } else {
+          sendEmailBtn.textContent = "Resend (" + remaining + "s)";
+        }
+      }, 1000);
+    }
+
+    async function postForm(url, data) {
+      const body = new FormData();
+      body.append("csrf_token", csrfToken);
+      Object.keys(data).forEach(function (k) {
+        body.append(k, data[k]);
+      });
+      const resp = await fetch(url, {
+        method: "POST",
+        body: body,
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" },
+      });
+      let payload = {};
+      try {
+        payload = await resp.json();
+      } catch (_err) {
+        payload = { ok: false, error: "Unexpected server response. Please try again." };
+      }
+      return { status: resp.status, payload: payload };
+    }
+
+    // Full name live validation
+    nameInput.addEventListener("input", function () {
+      const v = nameInput.value.trim();
+      if (v.length >= 2) {
+        setFeedback(nameFeedback, "", "");
+        clearServerErrorFor(["full name"]);
+      } else if (v.length > 0) {
+        setFeedback(nameFeedback, "Full name must be at least 2 characters.", "error");
+      } else {
+        setFeedback(nameFeedback, "", "");
+      }
+      syncSubmitState();
+    });
+
+    // Patient ID live format & uniqueness check
+    async function checkPatientIdAvailability(rawVal) {
+      const pid = rawVal.trim().toUpperCase();
+      if (!pid) {
+        state.pidValid = false;
+        state.pidCheckedValue = "";
+        state.pidChecking = false;
+        setFeedback(pidFeedback, "", "");
+        syncSubmitState();
+        return;
+      }
+      if (!PATIENT_ID_RE.test(pid)) {
+        state.pidValid = false;
+        state.pidCheckedValue = "";
+        state.pidChecking = false;
+        setFeedback(pidFeedback, "Patient ID must be 3-32 characters (letters, numbers, hyphens, or underscores).", "error");
+        syncSubmitState();
+        return;
+      }
+
+      state.pidChecking = true;
+      setFeedback(pidFeedback, "Checking availability...", "");
+      syncSubmitState();
+
+      try {
+        const { payload } = await postForm("{{ url_for('check_patient_id_availability') }}", { patient_id: pid });
+        // Ignore stale response if user kept typing
+        if (pidInput.value.trim().toUpperCase() !== pid) return;
+        state.pidChecking = false;
+        if (payload.ok) {
+          state.pidValid = true;
+          state.pidCheckedValue = payload.normalized_patient_id || pid;
+          setFeedback(pidFeedback, "Patient ID is available.", "success");
+          clearServerErrorFor(["patient id"]);
+        } else {
+          state.pidValid = false;
+          state.pidCheckedValue = "";
+          setFeedback(pidFeedback, payload.error || "Patient ID is unavailable.", "error");
+        }
+      } catch (_err) {
+        if (pidInput.value.trim().toUpperCase() !== pid) return;
+        state.pidChecking = false;
+        state.pidValid = false;
+        state.pidCheckedValue = "";
+        setFeedback(pidFeedback, "Could not verify Patient ID right now.", "error");
+      }
+      syncSubmitState();
+    }
+
+    pidInput.addEventListener("input", function () {
+      const current = pidInput.value.trim().toUpperCase();
+      if (state.pidCheckedValue !== current) {
+        state.pidValid = false;
+      }
+      if (state.pidTimer) clearTimeout(state.pidTimer);
+      state.pidTimer = setTimeout(function () {
+        checkPatientIdAvailability(pidInput.value);
+      }, 300);
+      syncSubmitState();
+    });
+
+    pidInput.addEventListener("blur", function () {
+      if (state.pidTimer) {
+        clearTimeout(state.pidTimer);
+        state.pidTimer = null;
+      }
+      const current = pidInput.value.trim().toUpperCase();
+      if (current && state.pidCheckedValue !== current) {
+        checkPatientIdAvailability(current);
+      }
+    });
+
+    // Email OTP verification (preserved; resets only if email changes)
+    emailInput.addEventListener("input", function () {
+      const current = emailInput.value.trim().toLowerCase();
+      if (state.emailVerified && current !== (state.emailVerifiedValue || "").toLowerCase()) {
+        state.emailVerified = false;
+        setStatus(
+          emailStatus,
+          state.emailConfigured ? "Not Verified" : "Service Unavailable",
+          state.emailConfigured ? "is-pending" : "is-unavailable"
+        );
+        sendEmailBtn.disabled = !state.emailConfigured;
+        sendEmailBtn.textContent = "Send OTP";
+        setFeedback(emailFeedback, "Email changed. Please verify the new email address.", "");
+      } else if (!state.emailVerified && state.emailVerifiedValue && current === state.emailVerifiedValue.toLowerCase()) {
+        state.emailVerified = true;
+        setStatus(emailStatus, "Email Verified", "is-verified");
+        sendEmailBtn.disabled = true;
+        sendEmailBtn.textContent = "Verified";
+        setFeedback(emailFeedback, "", "");
+      }
+      syncSubmitState();
+    });
+
+    sendEmailBtn.addEventListener("click", async function () {
+      const email = emailInput.value.trim();
+      if (!email) {
+        setFeedback(emailFeedback, "Please enter your email address first.", "error");
+        return;
+      }
+      sendEmailBtn.disabled = true;
+      sendEmailBtn.textContent = "Sending...";
+      setFeedback(emailFeedback, "", "");
+
+      try {
+        const { payload } = await postForm("{{ url_for('send_patient_email_otp') }}", { email: email });
+        if (payload.ok) {
+          state.emailVerified = false;
+          state.emailVerifiedValue = "";
+          setStatus(emailStatus, "Code Sent", "is-sent");
+          emailOtpRow.hidden = false;
+          emailOtpInput.value = "";
+          emailOtpInput.focus();
+          setFeedback(emailFeedback, payload.message || "Verification code sent.", "success");
+          startCooldown(payload.cooldown || 60);
+        } else {
+          if (payload.configured === false) {
+            setStatus(emailStatus, "Service Unavailable", "is-unavailable");
+          }
+          setFeedback(emailFeedback, payload.error || "Could not send verification code.", "error");
+          if (payload.retry_after) {
+            startCooldown(payload.retry_after);
+          } else {
+            sendEmailBtn.disabled = !state.emailConfigured;
+            sendEmailBtn.textContent = "Send OTP";
+          }
+        }
+      } catch (_err) {
+        setFeedback(emailFeedback, "Network error while sending code. Please try again.", "error");
+        sendEmailBtn.disabled = !state.emailConfigured;
+        sendEmailBtn.textContent = "Send OTP";
+      }
+      syncSubmitState();
+    });
+
+    verifyEmailBtn.addEventListener("click", async function () {
+      const email = emailInput.value.trim();
+      const code = emailOtpInput.value.trim();
+      if (!/^\d{6}$/.test(code)) {
+        setFeedback(emailFeedback, "Please enter the 6-digit verification code.", "error");
+        return;
+      }
+      verifyEmailBtn.disabled = true;
+      verifyEmailBtn.textContent = "Verifying...";
+
+      try {
+        const { payload } = await postForm("{{ url_for('verify_patient_email_otp') }}", {
+          email: email,
+          otp: code,
+        });
+        if (payload.ok) {
+          state.emailVerified = true;
+          state.emailVerifiedValue = email.toLowerCase();
+          setStatus(emailStatus, "Email Verified", "is-verified");
+          emailOtpRow.hidden = true;
+          emailOtpInput.value = "";
+          setFeedback(emailFeedback, payload.message || "Email address verified successfully.", "success");
+          clearServerErrorFor(["email"]);
+          if (state.cooldownTimer) {
+            clearInterval(state.cooldownTimer);
+            state.cooldownTimer = null;
+          }
+          sendEmailBtn.disabled = true;
+          sendEmailBtn.textContent = "Verified";
+        } else {
+          setFeedback(emailFeedback, payload.error || "Verification failed.", "error");
+        }
+      } catch (_err) {
+        setFeedback(emailFeedback, "Network error while verifying code. Please try again.", "error");
+      } finally {
+        verifyEmailBtn.disabled = false;
+        verifyEmailBtn.textContent = "Verify Email";
+        syncSubmitState();
+      }
+    });
+
+    // Mobile number format check (resets whenever phone or country changes)
+    function resetPhoneStatus() {
+      const current = phoneInput.value.trim();
+      if (state.phoneCheckedValue && current === state.phoneCheckedValue && phoneRegion.value === state.phoneCheckedRegion) {
+        state.phoneValid = true;
+        setStatus(phoneStatus, "Format Valid", "is-format-ok");
+        setFeedback(phoneFeedback, "", "");
+      } else {
+        state.phoneValid = false;
+        setStatus(phoneStatus, "Format Not Checked", "is-pending");
+        setFeedback(phoneFeedback, "", "");
+      }
+      syncSubmitState();
+    }
+
+    phoneInput.addEventListener("input", resetPhoneStatus);
+    phoneRegion.addEventListener("change", resetPhoneStatus);
+
+    checkPhoneBtn.addEventListener("click", async function () {
+      const raw = phoneInput.value.trim();
+      if (!raw) {
+        state.phoneValid = false;
+        state.phoneCheckedValue = "";
+        setStatus(phoneStatus, "Invalid Format", "is-unavailable");
+        setFeedback(phoneFeedback, "Please enter your mobile number.", "error");
+        syncSubmitState();
+        return;
+      }
+      checkPhoneBtn.disabled = true;
+      checkPhoneBtn.textContent = "Checking...";
+      setFeedback(phoneFeedback, "", "");
+
+      try {
+        const { payload } = await postForm("{{ url_for('check_patient_phone') }}", {
+          phone_number: raw,
+          phone_region: phoneRegion.value,
+        });
+        if (payload.ok) {
+          if (payload.normalized_phone) {
+            phoneInput.value = payload.normalized_phone;
+          }
+          state.phoneValid = true;
+          state.phoneCheckedValue = phoneInput.value.trim();
+          state.phoneCheckedRegion = phoneRegion.value;
+          setStatus(phoneStatus, "Format Valid", "is-format-ok");
+          setFeedback(phoneFeedback, "", "");
+          clearServerErrorFor(["mobile", "phone"]);
+        } else if (payload.duplicate) {
+          state.phoneValid = false;
+          state.phoneCheckedValue = "";
+          setStatus(phoneStatus, "Already Registered", "is-unavailable");
+          setFeedback(phoneFeedback, payload.error || "Mobile number is already registered.", "error");
+        } else {
+          state.phoneValid = false;
+          state.phoneCheckedValue = "";
+          setStatus(phoneStatus, "Invalid Format", "is-unavailable");
+          setFeedback(phoneFeedback, payload.error || "Invalid mobile number.", "error");
+        }
+      } catch (_err) {
+        state.phoneValid = false;
+        state.phoneCheckedValue = "";
+        setFeedback(phoneFeedback, "Could not validate number right now. Please try again.", "error");
+      } finally {
+        checkPhoneBtn.disabled = false;
+        checkPhoneBtn.textContent = "Check Format";
+        syncSubmitState();
+      }
+    });
+
+    // Live password validation (immediately clears stale errors when fixed)
+    passwordInput.addEventListener("input", syncSubmitState);
+    confirmInput.addEventListener("input", syncSubmitState);
+
+    form.addEventListener("submit", function (e) {
+      syncSubmitState();
+      if (submitBtn.disabled) {
+        e.preventDefault();
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Creating Account...";
+    });
+
+    // Initial check on load (handles page re-render after server error without losing state)
+    if (pidInput.value.trim() && !state.pidValid) {
+      checkPatientIdAvailability(pidInput.value);
+    }
+    syncSubmitState();
+  })();
+</script>
+{% endblock %}

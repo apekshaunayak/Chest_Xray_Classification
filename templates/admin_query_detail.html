@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Query {{ query.query_id }} — Admin Support Inbox{% endblock %}
+
+{% block content %}
+  <div class="card">
+    <div class="section-header">
+      <div>
+        <span class="result-label">{{ query.query_id }} &middot; Submitted {{ query.created_at }}</span>
+        <h2>{{ query.subject }}</h2>
+        <div class="action-row action-left" style="margin-top: 0.45rem;">
+          <span class="status-badge badge-source-{{ query.sender_type }}">
+            {{ 'LOGGED-IN PATIENT' if query.sender_type == 'patient' else 'PUBLIC VISITOR' }}
+          </span>
+          <span class="status-badge badge-{{ query.status | lower }}">{{ query.status.replace('_', ' ') }}</span>
+          <span class="status-badge {{ 'badge-approved' if query.email_notification_status == 'SENT' else ('badge-rejected' if query.email_notification_status == 'FAILED' else 'badge-deactivated') }}">
+            Admin Email: {{ query.email_notification_status }}
+          </span>
+          {% if query.reply_email_status %}
+          <span class="status-badge {{ 'badge-approved' if query.reply_email_status == 'SENT' else ('badge-rejected' if query.reply_email_status == 'FAILED' else 'badge-deactivated') }}">
+            Reply Email: {{ query.reply_email_status }}
+          </span>
+          {% endif %}
+        </div>
+      </div>
+      <a class="btn-secondary" href="{{ url_for('admin_queries') }}">Back to Support Inbox</a>
+    </div>
+
+    <dl class="meta-grid report-meta">
+      <div><dt>Sender Name</dt><dd>{{ query.sender_name }}</dd></div>
+      <div><dt>Sender Email</dt><dd>{{ query.sender_email }}</dd></div>
+      {% if query.sender_type == 'patient' and query.patient_code %}
+      <div><dt>Patient ID</dt><dd><strong>{{ query.patient_code }}</strong></dd></div>
+      {% endif %}
+      <div><dt>Submitted At</dt><dd>{{ query.created_at }}</dd></div>
+    </dl>
+
+    <div class="section-gap">
+      <span class="result-label">Message</span>
+      <div class="support-message-box">{{ query.message }}</div>
+    </div>
+
+    {% if query.admin_reply %}
+    <div class="section-gap">
+      <span class="result-label">Saved Administrator Reply</span>
+      <div class="support-reply-box">
+        <div>{{ query.admin_reply }}</div>
+        <span class="support-reply-meta">
+          Replied by {{ query.replied_by_name or 'Administrator' }} on {{ query.replied_at or '—' }}
+          {% if query.reply_email_status %} &middot; Email status: {{ query.reply_email_status }}{% endif %}
+        </span>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Status Update -->
+    <form method="POST" action="{{ url_for('admin_query_status', qid=query.id) }}" class="search-form section-gap" style="padding-top: 1rem; border-top: 1px solid var(--border); margin-bottom: 0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="status" class="form-control select-compact" aria-label="Update query status">
+        <option value="NEW" {% if query.status == 'NEW' %}selected{% endif %}>New</option>
+        <option value="IN_PROGRESS" {% if query.status == 'IN_PROGRESS' %}selected{% endif %}>In Progress</option>
+        <option value="RESOLVED" {% if query.status == 'RESOLVED' %}selected{% endif %}>Resolved</option>
+      </select>
+      <button type="submit" class="btn-secondary">Update Status</button>
+    </form>
+
+    <!-- Reply Form -->
+    <form method="POST" action="{{ url_for('admin_query_reply', qid=query.id) }}" class="section-gap" id="admin-reply-form" style="padding-top: 1rem; border-top: 1px solid var(--border);">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="reply_message">{{ 'Update / Resend Reply' if query.admin_reply else 'Reply to Sender' }}</label>
+        <textarea
+          id="reply_message"
+          name="reply_message"
+          rows="4"
+          class="form-control"
+          maxlength="3000"
+          required
+          placeholder="Write your reply to {{ query.sender_name }} ({{ query.sender_email }})..."
+        >{{ query.admin_reply }}</textarea>
+      </div>
+      <div class="search-form" style="margin-bottom: 0;">
+        <select name="status" class="form-control select-compact" aria-label="Status after reply">
+          <option value="IN_PROGRESS" {% if query.status == 'IN_PROGRESS' %}selected{% endif %}>Mark In Progress</option>
+          <option value="RESOLVED" {% if query.status != 'IN_PROGRESS' %}selected{% endif %}>Mark Resolved</option>
+          <option value="NEW">Keep New</option>
+        </select>
+        <button type="submit" class="btn-primary btn-inline" id="admin-reply-btn">Save &amp; Send Reply</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const form = document.getElementById("admin-reply-form");
+    const btn = document.getElementById("admin-reply-btn");
+    if (!form || !btn) return;
+    form.addEventListener("submit", function () {
+      btn.disabled = true;
+      btn.textContent = "Sending Reply...";
+    });
+  })();
+</script>
+{% endblock %}

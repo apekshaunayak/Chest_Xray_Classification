@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}My Support Requests — Chest X-ray Analysis &amp; Classification{% endblock %}
+
+{% block content %}
+  <section class="card" aria-labelledby="my-support-heading">
+    <div class="section-header">
+      <div>
+        <h2 id="my-support-heading">My Support Requests</h2>
+        <p class="card-note">
+          Showing only support queries submitted by your account (<strong>{{ current_user.patient_code }}</strong>).
+        </p>
+      </div>
+      <a class="btn-primary btn-inline" href="{{ url_for('patient_support') }}">New Query</a>
+    </div>
+
+    {% if queries %}
+      <div class="support-list">
+        {% for q in queries %}
+        <article class="support-item">
+          <div class="support-item-head">
+            <div>
+              <span class="result-label">{{ q.query_id }} &middot; Submitted {{ q.created_at }}</span>
+              <h3 class="support-item-title">{{ q.subject }}</h3>
+            </div>
+            <span class="status-badge badge-{{ q.status | lower }}">{{ q.status.replace('_', ' ') }}</span>
+          </div>
+
+          <div class="support-message-box">{{ q.message }}</div>
+
+          {% if q.admin_reply %}
+            <div class="support-reply-box">
+              <strong>Administrator Reply:</strong>
+              <div>{{ q.admin_reply }}</div>
+              {% if q.replied_at %}
+              <span class="support-reply-meta">Replied on {{ q.replied_at }}</span>
+              {% endif %}
+            </div>
+          {% else %}
+            <p class="card-note" style="margin: 0.65rem 0 0;">No administrator reply yet.</p>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>You have not submitted any support requests yet. Use <strong>Contact Admin</strong> to ask a question.</p>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Doctor Details — Admin Panel{% endblock %}
+
+{% block content %}
+  <div class="auth-card card">
+    <div class="section-header">
+      <div>
+        <span class="result-label">Doctor Registration Details</span>
+        <h2>Dr. {{ doctor.full_name }}</h2>
+      </div>
+      <a class="btn-secondary" href="{{ url_for('admin_dashboard') }}">Back to Admin</a>
+    </div>
+
+    <div class="action-row action-left">
+      <span class="status-badge badge-{{ doctor.approval_status | lower }}">{{ doctor.approval_status }}</span>
+      <span class="status-badge {{ 'badge-approved' if doctor.is_active else 'badge-deactivated' }}">
+        {{ 'ACCOUNT ACTIVE' if doctor.is_active else 'ACCOUNT DEACTIVATED' }}
+      </span>
+    </div>
+
+    <dl class="meta-grid report-meta">
+      <div><dt>Full Name</dt><dd>{{ doctor.full_name }}</dd></div>
+      <div><dt>Email</dt><dd>{{ doctor.email }}</dd></div>
+      <div><dt>Medical Qualification</dt><dd>{{ doctor.qualification }}</dd></div>
+      <div><dt>Registration Number</dt><dd>{{ doctor.registration_number }}</dd></div>
+      <div><dt>Contact Details</dt><dd>{{ doctor.contact_details }}</dd></div>
+      <div><dt>Registered At</dt><dd>{{ doctor.created_at }}</dd></div>
+      <div><dt>Reports Uploaded</dt><dd>{{ doctor.uploaded_reports }}</dd></div>
+      <div><dt>Reviewed By</dt><dd>{{ doctor.reviewed_by_name or 'Not reviewed yet' }}</dd></div>
+      <div><dt>Reviewed At</dt><dd>{{ doctor.reviewed_at or '—' }}</dd></div>
+    </dl>
+
+    <div class="action-row action-left section-gap">
+      {% if doctor.approval_status != 'APPROVED' %}
+      <form method="POST" action="{{ url_for('admin_doctor_decision', doctor_id=doctor.id) }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="decision" value="APPROVED">
+        <button type="submit" class="btn-small btn-approve">Approve Doctor</button>
+      </form>
+      {% endif %}
+      {% if doctor.approval_status != 'REJECTED' %}
+      <form method="POST" action="{{ url_for('admin_doctor_decision', doctor_id=doctor.id) }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="decision" value="REJECTED">
+        <button type="submit" class="btn-small btn-reject">Reject Doctor</button>
+      </form>
+      {% endif %}
+      <form method="POST" action="{{ url_for('admin_user_status', user_id=doctor.user_id) }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="{{ 'DEACTIVATE' if doctor.is_active else 'ACTIVATE' }}">
+        <button type="submit" class="btn-small {{ 'btn-pdf' if doctor.is_active else 'btn-approve' }}">
+          {{ 'Deactivate Account' if doctor.is_active else 'Activate Account' }}
+        </button>
+      </form>
+    </div>
+  </div>
+{% endblock %}

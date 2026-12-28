@@ -1,0 +1,417 @@
+{% extends "base.html" %}
+{% block title %}Patient Dashboard — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <!-- Patient Profile Summary -->
+  <section class="card profile-card" aria-labelledby="profile-heading">
+    <div class="profile-grid">
+      <div>
+        <span class="result-label">Patient Dashboard</span>
+        <h2 id="profile-heading" class="profile-name">Welcome, {{ current_user.full_name }}</h2>
+        <div class="profile-id-pill">Patient ID: <strong>{{ current_user.patient_code }}</strong></div>
+      </div>
+      <dl class="profile-meta">
+        <div><dt>Email</dt><dd>{{ current_user.email }}</dd></div>
+        <div><dt>Contact</dt><dd>{{ current_user.contact_details }}</dd></div>
+        <div><dt>Member Since</dt><dd>{{ current_user.created_at }}</dd></div>
+        <div><dt>Saved Reports</dt><dd>{{ reports | length }}</dd></div>
+      </dl>
+    </div>
+    <div class="quick-actions-row">
+      <a class="btn-secondary btn-xs" href="#upload-heading">Upload X-ray</a>
+      <a class="btn-secondary btn-xs" href="{{ url_for('patient_reports') }}">View Reports</a>
+      <a class="btn-secondary btn-xs" href="{{ url_for('chat_page') }}">Ask Questions</a>
+      <a class="btn-secondary btn-xs" href="{{ url_for('patient_support') }}">Contact Admin</a>
+    </div>
+  </section>
+
+  {% if not model_ready and model_error %}
+  <div class="alert alert-error section-gap" role="alert">
+    <strong>Model Loading Error:</strong> {{ model_error }}
+  </div>
+  {% endif %}
+
+  {% if error %}
+  <div class="alert alert-error section-gap" role="alert">
+    <strong>Error:</strong> {{ error }}
+  </div>
+  {% endif %}
+
+  <!-- Upload & Prediction Workspace -->
+  <div class="grid section-gap">
+    <section class="card" aria-labelledby="upload-heading">
+      <h2 id="upload-heading">Upload Chest X-ray</h2>
+      <p class="card-note">
+        Accepted formats: JPG, JPEG, PNG (maximum {{ max_upload_mb }} MB).
+      </p>
+
+      <form id="patient-upload-form" method="POST" action="{{ url_for('patient_dashboard') }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <label class="dropzone" id="dropzone" for="xray_image">
+          <input
+            type="file"
+            id="xray_image"
+            name="xray_image"
+            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+            required
+            {% if not model_ready %}disabled{% endif %}
+          >
+          <span class="dropzone-title" id="dropzone-title">Select an X-ray image or drag and drop here</span>
+          <span class="dropzone-hint" id="dropzone-hint">JPG, JPEG, or PNG &middot; Up to {{ max_upload_mb }} MB</span>
+        </label>
+
+        <div class="client-preview" id="client-preview">
+          <p class="preview-placeholder" id="client-preview-placeholder">No chest X-ray image selected.</p>
+          <img id="client-preview-img" alt="Selected chest X-ray preview" hidden>
+        </div>
+
+        <button type="submit" class="btn-primary" id="predict-btn" {% if not model_ready %}disabled{% endif %}>
+          Predict
+        </button>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="results-heading">
+      <h2 id="results-heading">Prediction Result</h2>
+
+      {% if pending %}
+        <div class="result-header">
+          <div>
+            <span class="result-label">Predicted Class</span>
+            <div class="result-class class-{{ pending.predicted_class | lower }}">
+              {{ pending.predicted_class }}
+            </div>
+          </div>
+          <div class="result-confidence">
+            <span class="result-label">Top Confidence</span>
+            <div class="confidence-value">{{ pending.confidence }}%</div>
+          </div>
+        </div>
+
+        <div class="scores-list" aria-label="Class confidence scores">
+          {% for item in pending.scores %}
+          <div class="score-row">
+            <div class="score-meta">
+              <span class="score-name {{ 'is-top' if item.is_top else '' }}">{{ item.label }}</span>
+              <span class="score-pct">{{ item.percentage }}%</span>
+            </div>
+            <div class="bar-track" role="progressbar" aria-valuenow="{{ item.width_pct }}" aria-valuemin="0" aria-valuemax="100">
+              <div class="bar-fill fill-{{ item.label | lower }}" style="width: {{ item.width_pct }}%;"></div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <dl class="meta-grid report-meta">
+          <div><dt>File</dt><dd>{{ pending.metadata.filename }}</dd></div>
+          <div><dt>Format / Size</dt><dd>{{ pending.metadata.format }} ({{ pending.metadata.original_size }})</dd></div>
+          <div><dt>Analyzed At</dt><dd>{{ pending.timestamp }}</dd></div>
+        </dl>
+
+        <form method="POST" action="{{ url_for('patient_save_report') }}" class="save-report-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-group">
+            <label for="notes">Optional Notes <span class="label-hint">(saved with report)</span></label>
+            <input type="text" id="notes" name="notes" class="form-control" maxlength="500" placeholder="Add a personal note (optional)">
+          </div>
+          <button type="submit" class="btn-primary">Save Report</button>
+        </form>
+      {% else %}
+        <div class="empty-state">
+          <p>Upload a frontal chest X-ray image and click <strong>Predict</strong> to generate the classification, confidence scores, Grad-CAM heatmap, and report explanation.</p>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if pending %}
+  <section class="card section-gap" aria-labelledby="visual-heading">
+    <h2 id="visual-heading">Visualization &amp; Automated Explanation</h2>
+
+    <div class="dual-image-grid">
+      <figure class="image-panel">
+        <img src="{{ url_for('patient_pending_image', kind='original') }}" alt="Uploaded original chest X-ray">
+        <figcaption>Original Chest X-ray ({{ pending.metadata.filename }})</figcaption>
+      </figure>
+      <figure class="image-panel">
+        {% if pending.gradcam_available %}
+          <img src="{{ url_for('patient_pending_image', kind='gradcam') }}" alt="Grad-CAM attention overlay">
+          <figcaption>Grad-CAM Attention Overlay</figcaption>
+        {% else %}
+          <div class="image-unavailable">Grad-CAM visualization unavailable for this prediction.</div>
+          <figcaption>Grad-CAM Attention Overlay</figcaption>
+        {% endif %}
+      </figure>
+    </div>
+
+    <div class="explanation-box explanation-{{ pending.explanation_status | lower }}">
+      <div class="explanation-header">
+        <h3>AI Report Explainer</h3>
+        <span class="status-badge exp-badge-{{ pending.explanation_status | lower }}">
+          {% if pending.explanation_status == 'GENERATED' %}
+            AI GENERATED
+          {% elif pending.explanation_status == 'UNAVAILABLE' %}
+            UNAVAILABLE
+          {% else %}
+            ERROR
+          {% endif %}
+        </span>
+      </div>
+      {% if pending.explanation_status == 'GENERATED' and pending.explanation %}
+      <div class="translate-bar" id="translate-bar">
+        <label for="exp-language" class="translate-label">Language:</label>
+        <select id="exp-language" class="form-control translate-select" aria-label="Explanation language">
+          {% for code, name in explanation_languages.items() %}
+          <option value="{{ code }}" {% if code == 'en' %}selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="btn-secondary btn-translate" id="translate-btn">Translate Explanation</button>
+        <span class="translate-status" id="translate-status" role="status" aria-live="polite"></span>
+      </div>
+      <div class="alert alert-error translate-error" id="translate-error" role="alert" hidden></div>
+      {% endif %}
+      <div class="md-content" id="explanation-content">{{ pending.explanation | render_markdown }}</div>
+      {% if pending.explanation_status == 'GENERATED' %}
+      <p class="explainer-note" id="explainer-note">Generated in simple English from non-identifying model scores only (no patient details or X-ray images sent externally). Not a medical diagnosis.</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Report History -->
+  <section class="card section-gap" id="history" aria-labelledby="history-heading">
+    <div class="section-header">
+      <div>
+        <h2 id="history-heading">Saved Reports &amp; History</h2>
+        <p class="card-note">Opening or downloading a saved report displays stored results without re-running prediction.</p>
+      </div>
+      <a class="btn-secondary" href="{{ url_for('patient_reports') }}">Full History View</a>
+    </div>
+
+    {% if reports %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Report ID</th>
+              <th>Date (UTC)</th>
+              <th>File</th>
+              <th>Predicted Class</th>
+              <th>Confidence</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in reports %}
+            <tr>
+              <td><strong>{{ r.report_code or ('#' ~ r.id) }}</strong></td>
+              <td>{{ r.created_at }}</td>
+              <td>{{ r.filename }}</td>
+              <td><span class="class-badge badge-{{ r.predicted_class | lower }}">{{ r.predicted_class }}</span></td>
+              <td>{{ '%.2f' | format(r.top_confidence * 100) }}%</td>
+              <td>
+                <div class="action-row action-left">
+                  <a class="btn-small btn-view" href="{{ url_for('view_report', report_id=r.id) }}">Open</a>
+                  <a class="btn-small btn-pdf" href="{{ url_for('download_report_pdf', report_id=r.id) }}">Download PDF</a>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>No saved reports yet. After running a prediction, click <strong>Save Report</strong> to store it here with a unique Report ID and PDF download.</p>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const form = document.getElementById("patient-upload-form");
+    if (!form) return;
+    const input = document.getElementById("xray_image");
+    const dropzone = document.getElementById("dropzone");
+    const title = document.getElementById("dropzone-title");
+    const hint = document.getElementById("dropzone-hint");
+    const previewWrap = document.getElementById("client-preview");
+    const previewImg = document.getElementById("client-preview-img");
+    const previewPlaceholder = document.getElementById("client-preview-placeholder");
+    const btn = document.getElementById("predict-btn");
+
+    function showPlaceholder(text, isError) {
+      previewImg.hidden = true;
+      previewImg.removeAttribute("src");
+      previewPlaceholder.textContent = text;
+      previewPlaceholder.className = "preview-placeholder" + (isError ? " is-error" : "");
+      previewPlaceholder.hidden = false;
+      previewWrap.hidden = false;
+    }
+
+    function updatePreview(file) {
+      if (!file) {
+        showPlaceholder("No chest X-ray image selected.", false);
+        return;
+      }
+      title.textContent = file.name;
+      hint.textContent = (file.size / 1024).toFixed(1) + " KB selected — click Predict";
+      const looksLikeImage = (file.type && file.type.startsWith("image/")) || /\.(jpe?g|png)$/i.test(file.name);
+      if (looksLikeImage) {
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          previewImg.onerror = function () {
+            showPlaceholder("Unable to preview the selected image. Please choose a valid JPG, JPEG, or PNG file.", true);
+          };
+          previewImg.onload = function () {
+            previewPlaceholder.hidden = true;
+            previewImg.hidden = false;
+          };
+          previewImg.src = e.target.result;
+          previewWrap.hidden = false;
+        };
+        reader.onerror = function () {
+          showPlaceholder("Unable to read the selected image file.", true);
+        };
+        reader.readAsDataURL(file);
+      } else {
+        showPlaceholder("Unsupported file format. Please choose a JPG, JPEG, or PNG image.", true);
+      }
+    }
+
+    input.addEventListener("change", function () {
+      updatePreview(input.files && input.files[0]);
+    });
+    ["dragenter", "dragover"].forEach(function (evt) {
+      dropzone.addEventListener(evt, function (e) {
+        e.preventDefault();
+        dropzone.classList.add("is-dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach(function (evt) {
+      dropzone.addEventListener(evt, function (e) {
+        e.preventDefault();
+        dropzone.classList.remove("is-dragover");
+      });
+    });
+    dropzone.addEventListener("drop", function (e) {
+      if (input.disabled) return;
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        input.files = e.dataTransfer.files;
+        updatePreview(input.files[0]);
+      }
+    });
+    form.addEventListener("submit", function () {
+      btn.disabled = true;
+      btn.textContent = "Running Prediction...";
+    });
+  })();
+</script>
+{% if pending and pending.explanation_status == 'GENERATED' and pending.explanation %}
+<script>
+  (function () {
+    const langSelect = document.getElementById("exp-language");
+    const btn = document.getElementById("translate-btn");
+    const statusEl = document.getElementById("translate-status");
+    const errorEl = document.getElementById("translate-error");
+    const contentEl = document.getElementById("explanation-content");
+    const noteEl = document.getElementById("explainer-note");
+    if (!langSelect || !btn || !contentEl) return;
+
+    const csrfToken = "{{ csrf_token() }}";
+    const translateUrl = "{{ url_for('translate_pending_explanation') }}";
+    const cache = { en: contentEl.innerHTML };
+    const defaultNote = noteEl ? noteEl.textContent : "";
+
+    function showError(msg) {
+      if (!msg) {
+        errorEl.hidden = true;
+        errorEl.textContent = "";
+      } else {
+        errorEl.textContent = msg;
+        errorEl.hidden = false;
+      }
+    }
+
+    function applyLanguage(lang, label, html) {
+      contentEl.innerHTML = html;
+      showError("");
+      if (noteEl) {
+        noteEl.textContent = lang === "en"
+          ? defaultNote
+          : "Translated to " + label + " from the English explanation (original English text is unchanged). Not a medical diagnosis.";
+      }
+    }
+
+    langSelect.addEventListener("change", function () {
+      const lang = langSelect.value;
+      if (lang === "en") {
+        statusEl.textContent = "";
+        applyLanguage("en", "English", cache.en);
+      } else if (cache[lang]) {
+        statusEl.textContent = "Showing " + langSelect.options[langSelect.selectedIndex].text + ".";
+        applyLanguage(lang, langSelect.options[langSelect.selectedIndex].text, cache[lang]);
+      } else {
+        statusEl.textContent = "";
+        showError("");
+      }
+    });
+
+    btn.addEventListener("click", async function () {
+      const lang = langSelect.value;
+      const langName = langSelect.options[langSelect.selectedIndex].text;
+      if (lang === "en") {
+        statusEl.textContent = "";
+        applyLanguage("en", "English", cache.en);
+        return;
+      }
+      if (cache[lang]) {
+        statusEl.textContent = "Showing " + langName + ".";
+        applyLanguage(lang, langName, cache[lang]);
+        return;
+      }
+
+      btn.disabled = true;
+      langSelect.disabled = true;
+      showError("");
+      statusEl.textContent = "Translating to " + langName + "...";
+
+      try {
+        const body = new FormData();
+        body.append("csrf_token", csrfToken);
+        body.append("language", lang);
+        const resp = await fetch(translateUrl, {
+          method: "POST",
+          body: body,
+          credentials: "same-origin",
+          headers: { "Accept": "application/json" },
+        });
+        let payload = {};
+        try {
+          payload = await resp.json();
+        } catch (_err) {
+          payload = { ok: false, error: "Unexpected response while translating. Please try again." };
+        }
+        if (payload.ok && payload.html) {
+          cache[lang] = payload.html;
+          applyLanguage(lang, payload.language_name || langName, payload.html);
+          statusEl.textContent = "Showing " + (payload.language_name || langName) + ".";
+        } else {
+          statusEl.textContent = "";
+          showError(payload.error || "Translation failed. Original English explanation is preserved.");
+        }
+      } catch (_err) {
+        statusEl.textContent = "";
+        showError("Network error while translating. Original English explanation is preserved.");
+      } finally {
+        btn.disabled = false;
+        langSelect.disabled = false;
+      }
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

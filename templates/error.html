@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} {{ title }} — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <div class="auth-card card error-card">
+    <div class="error-code">{{ code }}</div>
+    <h2>{{ title }}</h2>
+    <p class="card-note">{{ message }}</p>
+    <a class="btn-primary btn-inline" href="{{ url_for('index') }}">Return to Home</a>
+  </div>
+{% endblock %}

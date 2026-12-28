@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+{% block title %}Doctor Dashboard — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <!-- Doctor Profile & Approval Status -->
+  <section class="card profile-card" aria-labelledby="doc-profile-heading">
+    <div class="profile-grid">
+      <div>
+        <span class="result-label">Doctor Dashboard</span>
+        <h2 id="doc-profile-heading" class="profile-name">Dr. {{ current_user.full_name }}</h2>
+        <div class="action-row action-left">
+          <span class="status-badge badge-approved">{{ current_user.approval_status }}</span>
+          <span class="profile-id-pill">Reg: <strong>{{ current_user.registration_number }}</strong></span>
+        </div>
+      </div>
+      <dl class="profile-meta">
+        <div><dt>Qualification</dt><dd>{{ current_user.qualification }}</dd></div>
+        <div><dt>Email</dt><dd>{{ current_user.email }}</dd></div>
+        <div><dt>Contact</dt><dd>{{ current_user.contact_details }}</dd></div>
+        <div><dt>Reports Uploaded</dt><dd>{{ doctor_upload_count }}</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- Patient Search, Profile & Saved Reports (same page, directly below search) -->
+  <section class="card section-gap" aria-labelledby="search-heading">
+    <h2 id="search-heading">Search Patient by Patient ID</h2>
+    <p class="card-note">Enter an exact registered Patient ID to view their profile and all saved X-ray reports immediately below.</p>
+
+    <form method="GET" action="{{ url_for('doctor_dashboard') }}" class="search-form">
+      <input
+        type="text"
+        name="patient_id"
+        value="{{ query_pid }}"
+        placeholder="Exact Patient ID (e.g. PAT-1001)"
+        class="form-control"
+        required
+      >
+      <button type="submit" class="btn-primary btn-inline">Lookup</button>
+    </form>
+
+    {% if search_error %}
+    <div class="alert alert-error" role="alert">{{ search_error }}</div>
+    {% endif %}
+
+    {% if patient %}
+      <div class="patient-panel">
+        <div class="section-header">
+          <div>
+            <h3>{{ patient.full_name }}</h3>
+            <p class="card-note">
+              Patient ID: <strong>{{ patient.patient_id }}</strong>
+              &middot; Total Saved Reports: <strong>{{ reports | length }}</strong>
+            </p>
+          </div>
+          <a class="btn-secondary" href="#upload-section">Upload X-ray for {{ patient.patient_id }}</a>
+        </div>
+        <dl class="meta-grid">
+          <div><dt>Patient ID</dt><dd><strong>{{ patient.patient_id }}</strong></dd></div>
+          <div><dt>Patient Name</dt><dd>{{ patient.full_name }}</dd></div>
+          <div><dt>Email</dt><dd>{{ patient.email }}</dd></div>
+          <div><dt>Contact</dt><dd>{{ patient.contact_details }}</dd></div>
+        </dl>
+
+        <h3 class="section-gap" id="patient-reports-heading">Saved X-ray Reports for {{ patient.patient_id }}</h3>
+        <p class="card-note">Showing all saved reports linked to this patient. Opening a report never re-runs the prediction model.</p>
+
+        {% if reports %}
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Report ID</th>
+                  <th>Date (UTC)</th>
+                  <th>Original File</th>
+                  <th>Predicted Class</th>
+                  <th>Confidence</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in reports %}
+                <tr>
+                  <td><strong>{{ r.report_code or ('#' ~ r.id) }}</strong></td>
+                  <td>{{ r.created_at }}</td>
+                  <td>{{ r.filename }}</td>
+                  <td><span class="class-badge badge-{{ r.predicted_class | lower }}">{{ r.predicted_class }}</span></td>
+                  <td>{{ '%.2f' | format(r.top_confidence * 100) }}%</td>
+                  <td>
+                    <div class="action-row action-left">
+                      <a class="btn-small btn-view" href="{{ url_for('view_report', report_id=r.id) }}">Open Report</a>
+                      <a class="btn-small btn-pdf" href="{{ url_for('download_report_pdf', report_id=r.id) }}">Download PDF</a>
+                    </div>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="empty-state">
+            <p>No saved X-ray reports are available for this patient.</p>
+          </div>
+        {% endif %}
+      </div>
+    {% else %}
+      <p class="card-note">Or select a patient from the Registered Patients directory below.</p>
+    {% endif %}
+  </section>
+
+  <!-- Upload X-ray for Selected Patient -->
+  <section class="card section-gap" id="upload-section" aria-labelledby="upload-heading">
+    <h2 id="upload-heading">Upload X-ray for Patient</h2>
+    <p class="card-note">
+      {% if patient %}
+        Patient ID <strong>{{ patient.patient_id }}</strong> is pre-filled from your lookup above. The saved report will be linked directly to {{ patient.full_name }}'s account.
+      {% else %}
+        Look up a registered Patient ID above (or enter one below). The saved report is linked to that patient's account and immediately visible to both you and the patient.
+      {% endif %}
+    </p>
+
+    <form id="doctor-upload-form" method="POST" action="{{ url_for('doctor_analyze_for_patient') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="doc_patient_id">Patient ID <span class="label-hint">(required)</span></label>
+        <input
+          type="text"
+          id="doc_patient_id"
+          name="patient_id"
+          value="{{ patient.patient_id if patient else '' }}"
+          placeholder="e.g. PAT-1001"
+          class="form-control"
+          required
+        >
+      </div>
+
+      <label class="dropzone" id="doc-dropzone" for="doc_xray_image">
+        <input
+          type="file"
+          id="doc_xray_image"
+          name="xray_image"
+          accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+          required
+          {% if not model_ready %}disabled{% endif %}
+        >
+        <span class="dropzone-title" id="doc-dropzone-title">Select X-ray image (JPG, JPEG, PNG)</span>
+        <span class="dropzone-hint" id="doc-dropzone-hint">Up to {{ max_upload_mb }} MB</span>
+      </label>
+
+      <div class="client-preview" id="doc-preview">
+        <p class="preview-placeholder" id="doc-preview-placeholder">No chest X-ray image selected.</p>
+        <img id="doc-preview-img" alt="Selected chest X-ray preview" hidden>
+      </div>
+
+      <div class="form-group section-gap">
+        <label for="doc_notes">Clinical Notes <span class="label-hint">(optional)</span></label>
+        <input type="text" id="doc_notes" name="notes" class="form-control" maxlength="500" placeholder="Optional note attached to report">
+      </div>
+
+      <button type="submit" class="btn-primary" id="doc-submit-btn" {% if not model_ready %}disabled{% endif %}>
+        Predict &amp; Save to Patient Record
+      </button>
+    </form>
+  </section>
+
+  <!-- Search All Registered Patients -->
+  <section class="card section-gap" aria-labelledby="directory-heading">
+    <div class="section-header">
+      <div>
+        <h2 id="directory-heading">Registered Patients Directory</h2>
+        <p class="card-note">Browse or filter all registered patients by Patient ID or name.</p>
+      </div>
+    </div>
+
+    <form method="GET" action="{{ url_for('doctor_dashboard') }}" class="search-form">
+      <input
+        type="text"
+        name="q"
+        value="{{ search_q }}"
+        placeholder="Search by Patient ID or name..."
+        class="form-control"
+      >
+      <button type="submit" class="btn-primary btn-inline">Filter</button>
+      {% if search_q %}
+      <a class="btn-secondary" href="{{ url_for('doctor_dashboard') }}">Clear</a>
+      {% endif %}
+    </form>
+
+    {% if all_patients %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Patient ID</th>
+              <th>Name</th>
+              <th>Contact</th>
+              <th>Reports</th>
+              <th>Registered</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in all_patients %}
+            <tr>
+              <td><strong>{{ p.patient_id }}</strong></td>
+              <td>{{ p.full_name }}</td>
+              <td>{{ p.contact_details }}</td>
+              <td>{{ p.report_count }}</td>
+              <td>{{ p.created_at }}</td>
+              <td>
+                <a class="btn-small btn-view" href="{{ url_for('doctor_dashboard', patient_id=p.patient_id) }}">View Records</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>No registered patients match your search.</p>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const form = document.getElementById("doctor-upload-form");
+    if (!form) return;
+    const input = document.getElementById("doc_xray_image");
+    const dropzone = document.getElementById("doc-dropzone");
+    const title = document.getElementById("doc-dropzone-title");
+    const hint = document.getElementById("doc-dropzone-hint");
+    const previewWrap = document.getElementById("doc-preview");
+    const previewImg = document.getElementById("doc-preview-img");
+    const previewPlaceholder = document.getElementById("doc-preview-placeholder");
+    const btn = document.getElementById("doc-submit-btn");
+
+    function showPlaceholder(text, isError) {
+      previewImg.hidden = true;
+      previewImg.removeAttribute("src");
+      previewPlaceholder.textContent = text;
+      previewPlaceholder.className = "preview-placeholder" + (isError ? " is-error" : "");
+      previewPlaceholder.hidden = false;
+      previewWrap.hidden = false;
+    }
+
+    function updatePreview(file) {
+      if (!file) {
+        showPlaceholder("No chest X-ray image selected.", false);
+        return;
+      }
+      title.textContent = file.name;
+      hint.textContent = (file.size / 1024).toFixed(1) + " KB selected";
+      const looksLikeImage = (file.type && file.type.startsWith("image/")) || /\.(jpe?g|png)$/i.test(file.name);
+      if (looksLikeImage) {
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          previewImg.onerror = function () {
+            showPlaceholder("Unable to preview the selected image. Please choose a valid JPG, JPEG, or PNG file.", true);
+          };
+          previewImg.onload = function () {
+            previewPlaceholder.hidden = true;
+            previewImg.hidden = false;
+          };
+          previewImg.src = e.target.result;
+          previewWrap.hidden = false;
+        };
+        reader.onerror = function () {
+          showPlaceholder("Unable to read the selected image file.", true);
+        };
+        reader.readAsDataURL(file);
+      } else {
+        showPlaceholder("Unsupported file format. Please choose a JPG, JPEG, or PNG image.", true);
+      }
+    }
+
+    input.addEventListener("change", function () {
+      updatePreview(input.files && input.files[0]);
+    });
+    ["dragenter", "dragover"].forEach(function (evt) {
+      dropzone.addEventListener(evt, function (e) {
+        e.preventDefault();
+        dropzone.classList.add("is-dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach(function (evt) {
+      dropzone.addEventListener(evt, function (e) {
+        e.preventDefault();
+        dropzone.classList.remove("is-dragover");
+      });
+    });
+    dropzone.addEventListener("drop", function (e) {
+      if (input.disabled) return;
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        input.files = e.dataTransfer.files;
+        updatePreview(input.files[0]);
+      }
+    });
+    form.addEventListener("submit", function () {
+      btn.disabled = true;
+      btn.textContent = "Analyzing & Saving...";
+    });
+  })();
+</script>
+{% endblock %}

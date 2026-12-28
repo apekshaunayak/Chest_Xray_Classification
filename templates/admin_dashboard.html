@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <!-- Summary KPI Cards -->
+  <div class="stats-grid stats-grid-6">
+    <div class="stat-card stat-accent-navy card">
+      <span class="stat-label">Total Patients</span>
+      <div class="stat-value">{{ counts.patients }}</div>
+    </div>
+    <div class="stat-card stat-accent-blue card">
+      <span class="stat-label">Total Doctors</span>
+      <div class="stat-value">{{ counts.doctors_total }}</div>
+    </div>
+    <a href="{{ url_for('admin_dashboard', doctor_status='PENDING') }}#doctors-heading" class="stat-card stat-accent-amber card stat-card-link">
+      <span class="stat-label">Pending Doctors</span>
+      <div class="stat-value stat-pending">{{ counts.doctors_pending }}</div>
+    </a>
+    <div class="stat-card stat-accent-green card">
+      <span class="stat-label">Approved Doctors</span>
+      <div class="stat-value stat-approved">{{ counts.doctors_approved }}</div>
+    </div>
+    <div class="stat-card stat-accent-red card">
+      <span class="stat-label">Rejected Doctors</span>
+      <div class="stat-value stat-rejected">{{ counts.doctors_rejected }}</div>
+    </div>
+    <div class="stat-card stat-accent-navy card">
+      <span class="stat-label">Saved Reports</span>
+      <div class="stat-value">{{ counts.reports }}</div>
+    </div>
+  </div>
+
+  <!-- Unified User Search & Doctor Filter -->
+  <section class="card section-gap" aria-labelledby="admin-search-heading">
+    <h2 id="admin-search-heading">Search Registered Users</h2>
+    <p class="card-note">Search doctors and patients by name, email, Patient ID, or doctor registration number.</p>
+    <form method="GET" action="{{ url_for('admin_dashboard') }}" class="search-form">
+      <input
+        type="text"
+        name="q"
+        value="{{ search_q }}"
+        placeholder="Search name, email, Patient ID, or Reg. Number..."
+        class="form-control"
+      >
+      <select name="doctor_status" class="form-control select-compact" aria-label="Filter doctors by approval status">
+        <option value="" {% if not status_filter %}selected{% endif %}>All Doctor Statuses</option>
+        <option value="PENDING" {% if status_filter == 'PENDING' %}selected{% endif %}>Pending</option>
+        <option value="APPROVED" {% if status_filter == 'APPROVED' %}selected{% endif %}>Approved</option>
+        <option value="REJECTED" {% if status_filter == 'REJECTED' %}selected{% endif %}>Rejected</option>
+      </select>
+      <button type="submit" class="btn-primary btn-inline">Search</button>
+      {% if search_q or status_filter %}
+      <a class="btn-secondary" href="{{ url_for('admin_dashboard') }}">Clear</a>
+      {% endif %}
+    </form>
+  </section>
+
+  <!-- Doctor Registration & Approval Management -->
+  <section class="card section-gap" aria-labelledby="doctors-heading">
+    <div class="section-header">
+      <div>
+        <h2 id="doctors-heading">Doctor Accounts &amp; Approvals</h2>
+        <p class="card-note">Inspect registration details, approve or reject doctors, and manage account active status.</p>
+      </div>
+    </div>
+
+    {% if doctors %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Reg. Number</th>
+              <th>Approval</th>
+              <th>Account</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in doctors %}
+            <tr>
+              <td>{{ d.full_name }}</td>
+              <td>{{ d.email }}</td>
+              <td>{{ d.registration_number }}</td>
+              <td><span class="status-badge badge-{{ d.approval_status | lower }}">{{ d.approval_status }}</span></td>
+              <td>
+                <span class="status-badge {{ 'badge-approved' if d.is_active else 'badge-deactivated' }}">
+                  {{ 'ACTIVE' if d.is_active else 'DEACTIVATED' }}
+                </span>
+              </td>
+              <td>
+                <div class="action-row action-left">
+                  <a class="btn-small btn-view" href="{{ url_for('admin_doctor_detail', doctor_id=d.id) }}">Details</a>
+                  {% if d.approval_status != 'APPROVED' %}
+                  <form method="POST" action="{{ url_for('admin_doctor_decision', doctor_id=d.id) }}" class="inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="decision" value="APPROVED">
+                    <button type="submit" class="btn-small btn-approve">Approve</button>
+                  </form>
+                  {% endif %}
+                  {% if d.approval_status != 'REJECTED' %}
+                  <form method="POST" action="{{ url_for('admin_doctor_decision', doctor_id=d.id) }}" class="inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="decision" value="REJECTED">
+                    <button type="submit" class="btn-small btn-reject">Reject</button>
+                  </form>
+                  {% endif %}
+                  <form method="POST" action="{{ url_for('admin_user_status', user_id=d.user_id) }}" class="inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="{{ 'DEACTIVATE' if d.is_active else 'ACTIVATE' }}">
+                    <button type="submit" class="btn-small {{ 'btn-pdf' if d.is_active else 'btn-approve' }}">
+                      {{ 'Deactivate' if d.is_active else 'Activate' }}
+                    </button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>No doctor accounts match the current filter.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Registered Patient Accounts -->
+  <section class="card section-gap" aria-labelledby="patients-heading">
+    <div class="section-header">
+      <div>
+        <h2 id="patients-heading">Registered Patient Accounts</h2>
+        <p class="card-note">View registered patients and activate or deactivate their login access.</p>
+      </div>
+    </div>
+
+    {% if patients %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Patient ID</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Contact</th>
+              <th>Reports</th>
+              <th>Account</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in patients %}
+            <tr>
+              <td><strong>{{ p.patient_id }}</strong></td>
+              <td>{{ p.full_name }}</td>
+              <td>{{ p.email }}</td>
+              <td>{{ p.contact_details }}</td>
+              <td>{{ p.report_count }}</td>
+              <td>
+                <span class="status-badge {{ 'badge-approved' if p.is_active else 'badge-deactivated' }}">
+                  {{ 'ACTIVE' if p.is_active else 'DEACTIVATED' }}
+                </span>
+              </td>
+              <td>
+                <form method="POST" action="{{ url_for('admin_user_status', user_id=p.user_id) }}" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="{{ 'DEACTIVATE' if p.is_active else 'ACTIVATE' }}">
+                  <button type="submit" class="btn-small {{ 'btn-pdf' if p.is_active else 'btn-approve' }}">
+                    {{ 'Deactivate' if p.is_active else 'Activate' }}
+                  </button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>No patient accounts match the current filter.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Audit Log -->
+  <section class="card section-gap" aria-labelledby="audit-heading">
+    <h2 id="audit-heading">Recent Audit Log</h2>
+    {% if logs %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Actor</th>
+              <th>Action</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in logs %}
+            <tr>
+              <td>{{ log.created_at }}</td>
+              <td>{{ log.actor_email or 'system' }}</td>
+              <td>{{ log.action }}</td>
+              <td>{{ log.details }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="card-note">No audit events recorded yet.</p>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}AI Assistant — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <div class="chat-layout">
+    <!-- Left Sidebar: Account-specific Chat History -->
+    <aside class="card chat-sidebar" aria-label="Chat history">
+      <div class="chat-sidebar-head">
+        <h2>Conversations</h2>
+        <a class="btn-primary btn-inline btn-xs" href="{{ url_for('chat_page') }}">+ New</a>
+      </div>
+
+      {% if sessions %}
+        <ul class="session-list">
+          {% for s in sessions %}
+          <li class="session-item {{ 'active' if active_session and active_session.id == s.id else '' }}">
+            <a class="session-link" href="{{ url_for('chat_page', session_id=s.id) }}">
+              <span class="session-title">{{ s.title }}</span>
+              <span class="session-meta">
+                {% if s.report_code %}{{ s.report_code }} &middot; {% endif %}{{ s.updated_at[:10] }}
+              </span>
+            </a>
+            <form method="POST" action="{{ url_for('chat_delete', session_id=s.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn-delete-icon" title="Delete conversation" aria-label="Delete conversation">&times;</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="card-note">No saved conversations yet. Start a question on the right.</p>
+      {% endif %}
+    </aside>
+
+    <!-- Main Chat Area -->
+    <section class="card chat-main" aria-labelledby="chat-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="chat-heading">AI Educational Assistant</h2>
+          <p class="card-note">
+            Ask general questions about chest X-rays, COVID / NORMAL / PNEUMONIA, confidence scores, Grad-CAM, or your saved reports.
+          </p>
+        </div>
+        <div class="model-status {{ 'status-ok' if chat_configured else 'status-error' }}">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>{{ 'AI Ready' if chat_configured else 'API Not Configured' }}</span>
+        </div>
+      </div>
+
+      {% if not chat_configured %}
+      <div class="alert alert-info" role="status">
+        {{ config_reason }}
+      </div>
+      {% endif %}
+
+      <div class="chat-messages" id="chat-messages" aria-live="polite">
+        {% if messages %}
+          {% for m in messages %}
+          <div class="chat-bubble bubble-{{ m.sender_role }}">
+            <div class="bubble-label">
+              {% if m.sender_role == 'user' %}You{% elif m.sender_role == 'assistant' %}AI Assistant{% else %}System Notice{% endif %}
+              <span>{{ m.created_at }}</span>
+            </div>
+            {% if m.sender_role == 'assistant' %}
+              <div class="bubble-text md-content">{{ m.content | render_markdown }}</div>
+            {% else %}
+              <div class="bubble-text">{{ m.content }}</div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="empty-state">
+            <p>Start a conversation below. Example questions:</p>
+            <ul class="example-list">
+              <li>"What does a Grad-CAM heatmap show on a chest X-ray?"</li>
+              <li>"What is the difference between NORMAL and PNEUMONIA predictions?"</li>
+              <li>"Explain my selected report's confidence scores in simple English."</li>
+            </ul>
+          </div>
+        {% endif %}
+      </div>
+
+      <form method="POST" action="{{ url_for('chat_send') }}" class="chat-composer" id="chat-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if active_session %}
+        <input type="hidden" name="session_id" value="{{ active_session.id }}">
+        {% endif %}
+
+        <div class="form-group">
+          <label for="report_id">
+            Saved Report Context
+            <span class="label-hint">(only non-identifying scores are sent; never names, Patient IDs, or images)</span>
+          </label>
+          <select id="report_id" name="report_id" class="form-control">
+            {% if current_user.role == 'patient' and available_reports %}
+              <option value="" {% if not selected_report %}selected{% endif %}>Use latest report automatically</option>
+              <option value="none">None (general educational question only)</option>
+            {% else %}
+              <option value="none" {% if not selected_report %}selected{% endif %}>None (general educational question)</option>
+            {% endif %}
+            {% for r in available_reports %}
+            <option value="{{ r.id }}" {% if selected_report and selected_report.id == r.id %}selected{% endif %}>
+              {{ r.report_code or ('Report #' ~ r.id) }}
+              {% if r.patient_code %} — {{ r.patient_code }}{% endif %}
+              — {{ r.predicted_class }} ({{ '%.2f' | format(r.top_confidence * 100) }}%)
+            </option>
+            {% endfor %}
+          </select>
+          {% if context_label %}
+          <p class="chat-privacy-note">Active context: <strong>{{ context_label }}</strong></p>
+          {% endif %}
+        </div>
+
+        <div class="composer-row">
+          <textarea
+            id="message"
+            name="message"
+            rows="2"
+            maxlength="{{ max_chars }}"
+            class="form-control"
+            placeholder="Type your question about chest X-rays, confidence scores, or a saved report..."
+            required
+          ></textarea>
+          <button type="submit" class="btn-primary btn-inline btn-send-chat" id="chat-send-btn">
+            <span id="chat-send-label">Send</span>
+          </button>
+        </div>
+
+        <p class="chat-loading-note" id="chat-loading-note" role="status" aria-live="polite" hidden>
+          Generating response&hellip;
+        </p>
+
+        <p class="chat-privacy-note">
+          Safety &amp; Privacy: The assistant does not diagnose diseases, prescribe medication, or replace a doctor.
+          Patient names, Patient IDs, and X-ray images are never sent to the external AI service.
+        </p>
+      </form>
+    </section>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const box = document.getElementById("chat-messages");
+    if (box) box.scrollTop = box.scrollHeight;
+    const form = document.getElementById("chat-form");
+    const btn = document.getElementById("chat-send-btn");
+    const label = document.getElementById("chat-send-label");
+    const loadingNote = document.getElementById("chat-loading-note");
+    if (form && btn) {
+      form.addEventListener("submit", function () {
+        btn.disabled = true;
+        if (label) label.textContent = "Sending...";
+        else btn.textContent = "Sending...";
+        if (loadingNote) loadingNote.hidden = false;
+      });
+    }
+  })();
+</script>
+{% endblock %}

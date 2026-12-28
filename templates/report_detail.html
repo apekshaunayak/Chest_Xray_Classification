@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}Report {{ report.report_code or ('#' ~ report.id) }} — Chest X-ray Classification{% endblock %}
+
+{% block content %}
+  <div class="card">
+    <div class="section-header">
+      <div>
+        <span class="result-label">Saved Analysis Report</span>
+        <h2>{{ report.report_code or ('Report #' ~ report.id) }}</h2>
+        <p class="card-note">
+          Saved {{ report.created_at }}
+          {% if report.patient_code %} &middot; Patient ID: <strong>{{ report.patient_code }}</strong>{% endif %}
+        </p>
+      </div>
+      <div class="action-row">
+        <a class="btn-primary btn-inline" href="{{ url_for('download_report_pdf', report_id=report.id) }}">Download PDF</a>
+        {% if current_user.role == 'patient' or (current_user.role == 'doctor' and current_user.approval_status == 'APPROVED') %}
+          <a class="btn-secondary" href="{{ url_for('chat_page', report_id=report.id) }}">Ask AI</a>
+        {% endif %}
+        {% if current_user.role == 'patient' %}
+          <a class="btn-secondary" href="{{ url_for('patient_dashboard') }}">Dashboard</a>
+          <a class="btn-secondary" href="{{ url_for('patient_reports') }}">My Reports</a>
+        {% elif current_user.role == 'doctor' %}
+          <a class="btn-secondary" href="{{ url_for('doctor_dashboard', patient_id=report.patient_code or '') }}">Doctor Portal</a>
+        {% elif current_user.role == 'admin' %}
+          <a class="btn-secondary" href="{{ url_for('admin_dashboard') }}">Admin Dashboard</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="result-header">
+      <div>
+        <span class="result-label">Predicted Class</span>
+        <div class="result-class class-{{ report.predicted_class | lower }}">{{ report.predicted_class }}</div>
+      </div>
+      <div class="result-confidence">
+        <span class="result-label">Top Confidence</span>
+        <div class="confidence-value">{{ '%.2f' | format(report.top_confidence * 100) }}%</div>
+      </div>
+    </div>
+
+    <div class="scores-list">
+      {% for label, prob in [('COVID', report.covid_prob), ('NORMAL', report.normal_prob), ('PNEUMONIA', report.pneumonia_prob)] %}
+      <div class="score-row">
+        <div class="score-meta">
+          <span class="score-name {{ 'is-top' if label == report.predicted_class else '' }}">{{ label }}</span>
+          <span class="score-pct">{{ '%.2f' | format(prob * 100) }}%</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill fill-{{ label | lower }}" style="width: {{ '%.2f' | format(prob * 100) }}%;"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if has_original or has_gradcam %}
+    <div class="dual-image-grid section-gap">
+      <figure class="image-panel">
+        {% if has_original %}
+          <img src="{{ url_for('report_image', report_id=report.id, kind='original') }}" alt="Stored chest X-ray image">
+        {% else %}
+          <div class="image-unavailable">Original X-ray image not stored.</div>
+        {% endif %}
+        <figcaption>Original Chest X-ray ({{ report.filename }})</figcaption>
+      </figure>
+      <figure class="image-panel">
+        {% if has_gradcam %}
+          <img src="{{ url_for('report_image', report_id=report.id, kind='gradcam') }}" alt="Stored Grad-CAM overlay">
+        {% else %}
+          <div class="image-unavailable">Grad-CAM visualization unavailable for this report.</div>
+        {% endif %}
+        <figcaption>Grad-CAM Attention Overlay</figcaption>
+      </figure>
+    </div>
+    {% endif %}
+
+    {% set exp_status = (report.explanation_status or 'UNAVAILABLE') %}
+    <div class="explanation-box explanation-{{ exp_status | lower }} section-gap">
+      <div class="explanation-header">
+        <h3>AI Report Explainer</h3>
+        <span class="status-badge exp-badge-{{ exp_status | lower }}">
+          {% if exp_status == 'GENERATED' %}
+            AI GENERATED
+          {% elif exp_status == 'UNAVAILABLE' %}
+            UNAVAILABLE
+          {% else %}
+            ERROR
+          {% endif %}
+        </span>
+      </div>
+
+      {% if exp_status == 'GENERATED' and report.explanation %}
+      <div class="translate-bar" id="translate-bar">
+        <label for="exp-language" class="translate-label">Language:</label>
+        <select id="exp-language" class="form-control translate-select" aria-label="Explanation language">
+          {% for code, name in explanation_languages.items() %}
+          <option value="{{ code }}" {% if code == 'en' %}selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="btn-secondary btn-translate" id="translate-btn">Translate Explanation</button>
+        <span class="translate-status" id="translate-status" role="status" aria-live="polite"></span>
+      </div>
+      <div class="alert alert-error translate-error" id="translate-error" role="alert" hidden></div>
+      {% endif %}
+
+      {% if report.explanation %}
+        <div class="md-content" id="explanation-content">{{ report.explanation | render_markdown }}</div>
+      {% else %}
+        <p>No AI explanation was stored with this report.</p>
+      {% endif %}
+      <p class="explainer-note" id="explainer-note">Displayed from the saved report record. Not regenerated when opening. Not a medical diagnosis.</p>
+    </div>
+
+    <dl class="meta-grid report-meta">
+      <div><dt>Report ID</dt><dd>{{ report.report_code or ('#' ~ report.id) }}</dd></div>
+      <div><dt>File</dt><dd>{{ report.filename }}</dd></div>
+      <div><dt>Format / Size</dt><dd>{{ report.image_format }} ({{ report.original_size }})</dd></div>
+      <div><dt>Uploaded By</dt><dd>{{ report.uploaded_by_name }} ({{ report.uploaded_by_role | upper }})</dd></div>
+      {% if report.patient_code %}
+      <div><dt>Patient ID</dt><dd>{{ report.patient_code }}</dd></div>
+      <div><dt>Patient Name</dt><dd>{{ report.patient_name }}</dd></div>
+      {% endif %}
+      {% if report.notes %}
+      <div><dt>Notes</dt><dd>{{ report.notes }}</dd></div>
+      {% endif %}
+    </dl>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+{% if (report.explanation_status or '') == 'GENERATED' and report.explanation %}
+<script>
+  (function () {
+    const langSelect = document.getElementById("exp-language");
+    const btn = document.getElementById("translate-btn");
+    const statusEl = document.getElementById("translate-status");
+    const errorEl = document.getElementById("translate-error");
+    const contentEl = document.getElementById("explanation-content");
+    const noteEl = document.getElementById("explainer-note");
+    if (!langSelect || !btn || !contentEl) return;
+
+    const csrfToken = "{{ csrf_token() }}";
+    const translateUrl = "{{ url_for('translate_report_explanation', report_id=report.id) }}";
+    const cache = { en: contentEl.innerHTML };
+    const defaultNote = noteEl ? noteEl.textContent : "";
+
+    function showError(msg) {
+      if (!msg) {
+        errorEl.hidden = true;
+        errorEl.textContent = "";
+      } else {
+        errorEl.textContent = msg;
+        errorEl.hidden = false;
+      }
+    }
+
+    function applyLanguage(lang, label, html) {
+      contentEl.innerHTML = html;
+      showError("");
+      if (noteEl) {
+        noteEl.textContent = lang === "en"
+          ? defaultNote
+          : "Translated to " + label + " from the saved English explanation (original English text is unchanged). Not a medical diagnosis.";
+      }
+    }
+
+    langSelect.addEventListener("change", function () {
+      const lang = langSelect.value;
+      if (lang === "en") {
+        statusEl.textContent = "";
+        applyLanguage("en", "English", cache.en);
+      } else if (cache[lang]) {
+        statusEl.textContent = "Showing " + langSelect.options[langSelect.selectedIndex].text + ".";
+        applyLanguage(lang, langSelect.options[langSelect.selectedIndex].text, cache[lang]);
+      } else {
+        statusEl.textContent = "";
+        showError("");
+      }
+    });
+
+    btn.addEventListener("click", async function () {
+      const lang = langSelect.value;
+      const langName = langSelect.options[langSelect.selectedIndex].text;
+      if (lang === "en") {
+        statusEl.textContent = "";
+        applyLanguage("en", "English", cache.en);
+        return;
+      }
+      if (cache[lang]) {
+        statusEl.textContent = "Showing " + langName + ".";
+        applyLanguage(lang, langName, cache[lang]);
+        return;
+      }
+
+      btn.disabled = true;
+      langSelect.disabled = true;
+      showError("");
+      statusEl.textContent = "Translating to " + langName + "...";
+
+      try {
+        const body = new FormData();
+        body.append("csrf_token", csrfToken);
+        body.append("language", lang);
+        const resp = await fetch(translateUrl, {
+          method: "POST",
+          body: body,
+          credentials: "same-origin",
+          headers: { "Accept": "application/json" },
+        });
+        let payload = {};
+        try {
+          payload = await resp.json();
+        } catch (_err) {
+          payload = { ok: false, error: "Unexpected response while translating. Please try again." };
+        }
+        if (payload.ok && payload.html) {
+          cache[lang] = payload.html;
+          applyLanguage(lang, payload.language_name || langName, payload.html);
+          statusEl.textContent = "Showing " + (payload.language_name || langName) + ".";
+        } else {
+          statusEl.textContent = "";
+          showError(payload.error || "Translation failed. Original English explanation is preserved.");
+        }
+      } catch (_err) {
+        statusEl.textContent = "";
+        showError("Network error while translating. Original English explanation is preserved.");
+      } finally {
+        btn.disabled = false;
+        langSelect.disabled = false;
+      }
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}
